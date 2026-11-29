@@ -1,0 +1,50 @@
+# SAROS <-> TotalSegmentator <-> Comp2Comp class mapping (architecture §2, rule D4).
+# Definition mismatches are documented in known_differences, never silently merged.
+# SAROS masks are a REFERENCE, not ground truth (CLAUDE.md rule 6).
+# Hashed into thresholds_declared (it changes R1-R4): editing it after a run started BLOCKS.
+#
+# Sources (checked 2026-11-29, docs/AUDIT_2026-11-29.md §2 and §4):
+#   [tcia]  https://www.cancerimagingarchive.net/analysis-result/saros/ (DOI 10.25737/SZ96-ZG60), Version 2
+#   [util]  https://github.com/UMEssen/saros-dataset training/util.py, enum BodyRegions
+#   [ts]    https://github.com/wasserth/TotalSegmentator README (tissue_types, tissue_4_types)
+
+schema_version: 1
+
+saros:
+  label_file: body-regions.nii.gz    # [util] BodyRegions is the body-regions file
+  sparse_annotation: >-
+    Every fifth axial slice of a 5 mm grid is annotated [tcia]; the first gap is often 3 or 4
+    slices (all 900 local files checked). Annotated slices are found from the data.
+  ignore_label: 255                  # [tcia] "other slices were set to an ignore label (numeric value 255)"
+
+classes:
+  - name: skeletal_muscle
+    saros:
+      class: muscle
+      label: 2                       # [util] MUSCLE = 2
+    totalseg:
+      task: tissue_types
+      class: skeletal_muscle
+    comp2comp:
+      model: stanford_v0.0.2
+      class: muscle + imat           # union: Comp2Comp moves -190..-30 HU muscle pixels to imat
+    known_differences:
+      - "SAROS Muscle includes fascias and intermuscular fat [tcia: 'fascias and intermuscular fat were included into the label']."
+      - "TotalSegmentator skeletal_muscle probably includes intermuscular fat ([ts]: tissue_4_types splits it out of skeletal_muscle); fascia inclusion is not stated."
+      - "Comp2Comp splits muscle and IMAT; we merge them so all three models are compared with the same SAROS definition."
+      - "Diaphragm: not stated for SAROS or TotalSegmentator."
+      - "Expected effect: R1 Dice (raw masks) biased down and R2 HD95 up for the model; R3 SMA (HU window -29..150 on both) mostly cancels the fat difference, while fascia in the reference likely makes model SMA slightly low."
+
+  - name: subcutaneous_fat
+    saros:
+      class: subcutaneous_tissue
+      label: 1                       # [util] SUBCUTANEOUS_TISSUE = 1
+    totalseg:
+      task: tissue_types
+      class: subcutaneous_fat
+    comp2comp:
+      model: stanford_v0.0.2
+      class: sat
+    known_differences:
+      - "SAROS Subcutaneous Tissue includes the cutis (skin) [tcia: 'The cutis was included into this label due to its limited differentiation in 5mm-CT']; the models segment fat only."
+      - "SAT agreement is reported, not gated, and only after the SAT HU window (-190..-30) is applied to both masks, which removes most skin from the reference. No fat-accuracy claim is made."

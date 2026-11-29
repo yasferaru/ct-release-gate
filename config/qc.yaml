@@ -1,0 +1,98 @@
+# Input QC parameters Q1-Q5 (architecture §4).
+# Hashed with thresholds.yaml in the `thresholds_declared` event, before any run.
+# `ctgate qc` refuses to run unless this file's hash equals the declared one.
+# QC flags ROUTE scans; they never remove them (CLAUDE.md rule 4).
+# `ctgate gate declare` refuses to declare while any value below is null.
+# Severity per flag: none | soft | hard. Routing: any hard => exclude; any soft => review.
+# Q2/Q3 values approved by Yasmyna Feraru, 2026-11-29. Rationale, sources, calibration and
+# confidence per value: docs/QC_VALUES_PROPOSAL.md (calibration: runs/qc_calibration/,
+# TotalSegmentator train split only, seed 20261201).
+
+schema_version: 1
+
+# Image headers (audit 2026-11-29). 16 of the 89 TotalSegmentator test CTs have NIfTI direction
+# cosines off-orthonormal by 1e-4..5e-4 (header rounding) and SimpleITK refuses them. Up to this
+# deviation (max |R^T R - I|) an image is read anyway and logged with its deviation
+# (runs/<run>/header_tolerance_*.csv); anything larger is refused as a sheared grid.
+ingest:
+  max_direction_deviation: 1.0e-3
+
+# Before inference there is no model L3. QC first uses a provisional window, then is
+# re-evaluated (`ctgate qc --l3-from-run`) on the L3 vertebral-body range from TotalSegmentator's
+# `total` output in the primary scope's totalseg run, the SAME window for every model in every
+# scope (decision D-A, 2026-11-29). Both results are kept; routing for metrics uses the L3-window
+# result (provisional only where TotalSegmentator found no L3). The readout's torso restriction
+# (Q2) also uses the L3-window result for every model: `ctgate evaluate` recomputes it from the
+# run's finished masks (post-processing, no new inference); provisional only where
+# TotalSegmentator found no L3, and those cases are logged (2026-11-30).
+provisional_l3:
+  basis: body_z_extent            # slices whose largest body component is non-empty
+  window_fraction: 0.40           # middle 40% of that z-range
+
+flags:
+  Q1:
+    name: truncated_fov
+    detects: Body cut off at the image edge at L3 (lateral muscle or subcutaneous fat missing)
+    body_hu_threshold: -500            # body mask = HU > -500, largest connected component per slice
+    edge_touch_fraction_exclude: 0.05  # hard if fraction of the body boundary on the image border > this
+    # soft if the fraction is > 0 (any touch); value reported = worst L3 slice
+
+  Q2:
+    name: arms_in_field
+    detects: Arms beside the torso adding extra muscle and fat to the slice
+    muscle_hu_min: -29
+    muscle_hu_max: 150
+    min_component_area_cm2: 5          # calibration (docs/QC_VALUES_PROPOSAL.md §3); medium-low confidence
+    # soft if any muscle-HU component outside the torso component, with centroid lateral to
+    # the torso's left-right extent, has area > min_component_area_cm2 on an L3 slice.
+    # Known blind spot (accepted 2026-11-29, D-C): an arm touching the torso merges into the
+    # torso component and is not seen.
+
+  Q3:
+    name: metal
+    detects: Metal volume near the spine at L3 (spinal hardware or implants)
+    metal_hu_threshold: 2500           # PDF gives 2500-3000 HU; 3000 is the documented alternative
+    metal_hu_threshold_alternative: 3000
+    # Spine box: centred left-right on the torso centroid, extending forward from the torso's
+    # posterior edge. Hard = metal VOLUME in this box, a proxy accepted for v1 (D-B,
+    # 2026-11-29); the architecture PDF's "streaks overlapping the paraspinal muscles" is
+    # not measured (future work).
+    spine_box_half_width_mm: 40        # calibration of reference L3 anatomy; medium confidence
+    spine_box_depth_mm: 120            # calibration of reference L3 anatomy (trade-off); low-medium
+    # Metal amount as a VOLUME (voxel count x voxel volume), so it means the same at every
+    # voxel size. Summed over the L3 slices QC looks at. See docs/QC_VALUES_PROPOSAL.md.
+    # NOT validated on real spinal hardware: no positives in the calibration sample.
+    min_metal_volume_mm3: 100          # soft if >= this; noise floor x4 (calibration); low confidence
+    metal_volume_hard_mm3: 1000        # hard if > this; ~0.8 of one L3 pedicle screw; low confidence
+
+  Q4:
+    name: missing_slices
+    detects: Gaps or non-uniform z-spacing in the series
+    z_gap_tolerance_factor: 1.5        # gap if consecutive z spacing > 1.5 x median spacing
+    # hard if a gap overlaps the L3 range, else soft.
+    # NIfTI inputs have uniform z by construction: Q4 is reported as not assessable.
+
+  Q5:
+    name: contrast_phase
+    detects: IV contrast shifts muscle and fat HU
+    phase_source_order: [metadata, totalseg_get_phase]   # else "unknown"
+    phases: [native, arterial, portal_venous, late]
+    # totalseg_get_phase (TotalSegmentator 2.18.0) is a model estimate, not a reference: it
+    # predicts the post-injection time from organ HU (`total --fast`, task 297, + an xgboost
+    # regressor) and labels it native / arterial_early / arterial_late / portal_venous, with its
+    # own probability (0.3-1.0). It never returns "late": >= 100 s is portal_venous with p 0.3.
+    # Its labels map to the declared phases here (2026-11-30); its raw label and probability are
+    # kept per case. A scan containing brain would make it run a second model
+    # (headneck_bones_vessels, task 776, not installed): such scans get phase "unknown", with
+    # the reason. The estimator never excludes a scan.
+    estimator_phase_map:
+      native: native
+      arterial_early: arterial
+      arterial_late: arterial
+      portal_venous: portal_venous
+    # Severity is always none: a subgroup variable, never an exclusion.
+
+routing:
+  retain: No soft or hard flags (Q5 never counts). Counted in the primary metrics.
+  review: At least one soft flag and no hard flag. Kept in all_scans metrics; thumbnail in report.
+  exclude: At least one hard flag. Removed from retained metrics, still reported with reason, counts towards R5.

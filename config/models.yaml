@@ -1,0 +1,26 @@
+# Model adapter settings (architecture §3). Recorded in run_started via version_info.
+
+totalseg:
+  device: mps                    # cpu | mps | gpu; a scoped run uses its scope file's device
+  total_roi_subset: [vertebrae_L3]
+  # Runtime estimate until <totalseg_home>/timings.jsonl has history for the device: both tasks
+  # (total roi_subset + tissue_types), cold, per megavoxel of input CT. mps: s0004 30 s /
+  # 19.9 Mvox (runs/timing/device_test.md) and s0287 80 s / 83.9 Mvox (2026-11-29); cpu: s0004.
+  seed_seconds_per_megavoxel: {mps: 1.5, cpu: 8.0}
+  # Licence key comes ONLY from the TOTALSEG_LICENSE environment variable.
+  # Weights, licence and "no usage stats" are set up once by scripts/setup_totalseg.py;
+  # the adapter itself never touches the network (CLAUDE.md rule 9).
+
+degraded:
+  erosion_voxels: 2              # negative control: every mask eroded by this many voxels
+
+comp2comp:
+  # Runs in its own environment (paths.yaml comp2comp_env) by subprocess; weights pinned in
+  # config/comp2comp_weights.yaml and installed by scripts/setup_comp2comp.py.
+  # The ONLY code that imports Comp2Comp (CLAUDE.md rule 5); run in Comp2Comp's own env.
+  runner: scripts/comp2comp_runner.py   # repo-relative
+  timeout_s: 7200                # per case; nnU-Net v1 runs on CPU here
+  # Runtime estimate before any timing history exists on this machine: measured on the
+  # 3 sanity cases (2026-11-29): 984 s / 19.9 Mvox, 553 s / 19.0 Mvox, 1422 s / 41.7 Mvox
+  # (median 34 s per megavoxel). Replaced by <comp2comp_env>/timings.jsonl once runs exist.
+  seed_seconds_per_megavoxel: 34

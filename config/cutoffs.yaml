@@ -1,0 +1,28 @@
+# L3 SMI sarcopenia cutoffs (architecture §5). Units: cm^2/m^2. Comparison is strict "<".
+# Flags exist only when SMI exists; SMI is null when height is missing (CLAUDE.md rule 7).
+# Continuous values are always reported first. These cutoffs are research context, not diagnosis.
+
+schema_version: 1
+unit: cm2/m2
+
+cutoffs:
+  prado:
+    citation: Prado CMM et al. Lancet Oncol 2008;9(7):629-635.
+    population: 250 Canadian patients with respiratory or gastrointestinal cancer
+    male:   {smi_lt: 52.4}
+    female: {smi_lt: 38.5}
+
+  martin:
+    citation: Martin L et al. J Clin Oncol 2013;31(12):1539-1547.
+    population: Cancer cohort; BMI-dependent cutoffs for men
+    needs_bmi: true
+    male:
+      - {bmi_lt: 25.0, smi_lt: 43.0}
+      - {bmi_ge: 25.0, smi_lt: 53.0}
+    female: {smi_lt: 41.0}
+
+  derstine:
+    citation: Derstine BA et al. Sci Rep 2018;8:11369.
+    population: Healthy US kidney-donor candidates aged 18-40 (mean - 2 SD)
+    male:   {smi_lt: 45.4}
+    female: {smi_lt: 34.4}

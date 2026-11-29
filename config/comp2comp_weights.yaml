@@ -1,0 +1,42 @@
+# Comp2Comp weights: pinned sources and SHA-256 (audit 2026-11-29, decision D3).
+# Downloaded ONCE by scripts/setup_comp2comp.py (the only online step for Comp2Comp).
+# The adapter never downloads; it refuses to run if a file is missing or differs.
+# Licences checked on Hugging Face on 2026-11-29; re-check before reuse.
+
+schema_version: 1
+
+spine:
+  model_name: stanford_spine_v0.0.1          # Comp2Comp's name for this model family
+  repo: louisblankemeier/stanford_spine       # Apache-2.0 (model card). NOT spine_v1 (no licence).
+  revision: 13579376e14d5b97e30eea4f0cc10e312a3b42f5
+  licence: Apache-2.0
+  files:
+    fold_0.zip: 469372993:edf570adbdea2045eae5c5f3aae0dc755f5be8b1c33f9dd23f2121f5af46e017
+    plans.pkl: 731464:ea64022b7a8e35ee9e698134db6b9b50a836f62d4ef540173e26f41ca5af21ef
+  # Training stopped at epoch ~6529 of 16000 (training log), so there is no
+  # model_final_checkpoint. We use model_best (nnU-Net v1's documented alternative).
+  checkpoint: model_best
+  nnunet:
+    task_dir: Task252_StanfordSpine
+    trainer: nnUNetTrainerV2_ep16000_nomirror  # inference-identical to the ep4000 class shipped
+    plans: nnUNetPlansv2.1                      # with Comp2Comp; the runner aliases it
+  # Label values from the model card (https://huggingface.co/louisblankemeier/stanford_spine).
+  # The predictor Comp2Comp uses returns card label + 17 (checked 2026-11-29 on TotalSeg TRAIN
+  # case s0322: raw 22..37 = C5..L1 by reference-vertebra position). Comp2Comp subtracts 17 for
+  # this model; the runner does the same, then applies these card labels.
+  raw_label_offset: 17
+  labels: {T10: 17, T11: 18, T12: 19, L1: 20, L2: 21, L3: 22, L4: 23, L5: 24}
+  training_data: "1,578 CTs from VerSe and TotalSegmentator (model card)"
+
+muscle_fat:
+  model_name: stanford_v0.0.2
+  repo: stanfordmimi/multilevel_muscle_adipose_tissue   # Apache-2.0
+  revision: 8263e675956f871f37dbe0a4f698069efa8cf38e
+  licence: Apache-2.0
+  files:
+    all.zip: 307651161:c49829902a85d300c2f534be8c7dba42e6b2a0cbd663c59c00b1cfcdff635d4d
+    plans.pkl: 1076883:b2821012e4a687a825444e15d39a2038d22db0545b523f3448af7ae7f0ea2028
+  # Where Comp2Comp's MuscleAdiposeTissueSegmentation looks (relative to the models dir).
+  # If this folder is missing, Comp2Comp would download it; the runner refuses instead.
+  install_dir: .totalsegmentator/nnunet/results/nnUNet/2d/Task927_FatMuscle/nnUNetTrainerV2__nnUNetPlansv2.1
+  training_data: not stated by the authors

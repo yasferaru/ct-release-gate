@@ -1,0 +1,59 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ctgate"
+version = "0.1.0"
+description = "Model-agnostic evaluation harness, input QC, release gate and L3 sarcopenia readout for CT body-composition segmentation. Research use only; not a medical device."
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+# Exact pins (CLAUDE.md rule 8). Change a pin only deliberately; every run records versions.
+dependencies = [
+    "numpy==2.4.6",
+    "nibabel==5.5.0",
+    "SimpleITK==2.5.8",
+    "scipy==1.17.1",
+    "scikit-image==0.26.0",
+    "pandas==3.1.1",
+    "pyarrow==26.0.1",
+    "pyyaml==6.0.4",
+    "typer==0.29.3",
+    "jinja2==3.1.6",
+    "matplotlib==3.11.2",
+    "pydantic==2.14.4",
+]
+
+[project.optional-dependencies]
+# tissue_types weights are non-commercial and need an academic licence key.
+totalseg = ["totalsegmentator==2.18.0", "xgboost==3.2.0"]  # xgboost: Q5 phase estimator
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[project.scripts]
+ctgate = "ctgate.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ctgate"]
+artifacts = ["src/ctgate/report/templates/*.j2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]  # robust if macOS/iCloud hides the editable .pth
+addopts = "-ra --strict-markers"
+markers = [
+    "real_data: needs datasets from config/paths.local.yaml; skipped when absent",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ANN", "SIM", "RUF", "PTH"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN401"]

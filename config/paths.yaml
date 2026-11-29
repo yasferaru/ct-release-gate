@@ -1,0 +1,30 @@
+# Default data locations. Keys are committed; machine-specific values go in
+# config/paths.local.yaml (gitignored), which overrides any key here.
+# Data lives OUTSIDE the repo (CLAUDE.md rule 9). Dataset paths are relative to data_root.
+
+data_root: ~/data/ct-release-gate
+
+datasets:
+  totalseg:
+    root: Totalsegmentator_dataset_v201
+    meta_csv: Totalsegmentator_dataset_v201/meta.csv
+  saros:
+    segmentations: SAROS-Collection-NIfTI-files-v2_03-70-2024
+    info_csv: Segmentation-Info_09-29-2023.csv
+    tcia_manifest: SAROS_SourceImages_CCby30_9-12-2023.tcia.txt
+    images: null          # DICOM download root (NBIA Data Retriever, trimmed .tcia manifest); set in paths.local.yaml
+    native_nifti: saros_native_nifti   # native-resolution NIfTI + index.csv (scripts/convert_saros_dicom.py)
+  msd_colon:
+    root: Task10_Colon
+
+# TotalSegmentator home (weights + its config.json). Set up by scripts/setup_totalseg.py.
+totalseg_home: ~/data/ct-release-gate/totalseg_home
+
+# Comp2Comp: its own Python 3.9 environment (venv/ + src/ clone) and downloaded weights
+# (models/). Set up by scripts/setup_comp2comp.py; the adapter calls it by subprocess.
+comp2comp_env: ~/data/ct-release-gate/envs/comp2comp
+
+# Repo-relative
+runs_dir: runs
+ledger: ledger/ledger.jsonl
+manifests_dir: manifests

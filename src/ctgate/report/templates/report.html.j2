@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ct-release-gate report — {{ run_id }}</title>
+<style>
+  :root { --text:#191919; --text-2:#666; --line:#e6e6e6; --surface:#fff; --soft:#f6f6f4;
+          --pass:#008a17; --fail:#c9302c; --warn:#a86a00; --info:#555; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text);
+         background: var(--surface); max-width: 1080px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 36px 0 8px;
+  border-bottom: 1px solid var(--line); padding-bottom: 4px; } h3 { font-size: 14px; margin: 18px 0 6px; }
+  .muted { color: var(--text-2); } .small { font-size: 12px; }
+  .banner { background: var(--soft); border-left: 4px solid var(--text-2); padding: 8px 12px; margin: 12px 0; }
+  .verdict { display: inline-block; font-size: 18px; font-weight: 700; padding: 6px 12px;
+             border: 2px solid currentColor; border-radius: 6px; margin: 8px 0; }
+  .v-RELEASABLE { color: var(--pass); } .v-NOT_RELEASABLE { color: var(--fail); }
+  .v-BLOCKED { color: var(--warn); } .v-NOT\ EVALUATED { color: var(--info); }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin: 6px 0 12px; }
+  th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--text-2); font-weight: 600; background: var(--soft); }
+  td.num { font-variant-numeric: tabular-nums; }
+  .chip { white-space: nowrap; font-weight: 600; }
+  .s-PASS { color: var(--pass); } .s-FAIL { color: var(--fail); }
+  .s-INSUFFICIENT_EVIDENCE { color: var(--warn); } .s-REPORTED { color: var(--info); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .fig img { max-width: 100%; } .fig .none { color: var(--text-2); font-style: italic; padding: 16px 0; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .gallery figure { margin: 0; border: 1px solid var(--line); padding: 6px; }
+  .gallery img { width: 100%; } figcaption { font-size: 11px; color: var(--text-2); }
+  pre { background: var(--soft); padding: 8px; font-size: 11px; overflow-x: auto; }
+  .limits { border: 1px solid var(--warn); background: #fffaf0; padding: 10px 16px; }
+  code { font-size: 12px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+{% macro chip(status) -%}
+<span class="chip s-{{ status }}">{% if status == "PASS" %}✓{% elif status == "FAIL" %}✗{% elif status == "INSUFFICIENT_EVIDENCE" %}?{% else %}i{% endif %} {{ status | replace("_", " ") }}</span>
+{%- endmacro %}
+
+<h1>CT segmentation release gate — run <code>{{ run_id }}</code></h1>
+<div class="muted small">Generated {{ generated }}</div>
+<div class="banner small"><strong>Research use only.</strong> This report evaluates a segmentation
+model against public reference data. It is not a medical device and makes no claim of clinical validity.</div>
+
+<div class="verdict v-{{ verdict }}">{{ verdict | replace("_", " ") }}</div>
+{% if gate_seq is not none %}<span class="muted small">gate_evaluated = ledger seq {{ gate_seq }}</span>{% endif %}
+{% if not_passed %}<p>Not passed: {% for k, v in not_passed.items() %}<strong>{{ k }}</strong> ({{ v | replace("_", " ") }}){% if not loop.last %}, {% endif %}{% endfor %}.
+A RELEASABLE verdict still needs a named human <code>approve</code> before <code>release</code>.</p>{% endif %}
+{% for b in blocked_reasons %}<p class="s-FAIL">Blocked: {{ b }}</p>{% endfor %}
+
+<h2>Declaration scope</h2>
+{% if scope %}
+<p>Every result in this report belongs to declaration scope <strong>{{ scope.name }}</strong>
+(<code>config/{{ scope.file }}</code>, sha256 <code>{{ scope.sha256 }}</code>). Results from different
+scopes are separate evidence and are never pooled.</p>
+<table>
+  <tr><th>Models in this scope</th><td>{{ scope.models | join(", ") }}</td></tr>
+  <tr><th>Cases</th><td>{{ scope.n_saros }} SAROS · {{ scope.n_totalseg }} TotalSegmentator test split</td></tr>
+  {% if scope.device %}<tr><th>Device</th><td>{% for m, d in scope.device.items() %}{{ m }}: {{ d }}{% if not loop.last %}; {% endif %}{% endfor %}{% if scope.device_evidence %}<div class="muted small">{{ scope.device_evidence }}</div>{% endif %}</td></tr>{% endif %}
+  {% for m, src in scope.reuses_predictions.items() %}<tr><th>{{ m }}</th><td>reuses the {{ src }} run's hash-verified masks (no inference of its own){% if reuses_predictions_of %} — run <code>{{ reuses_predictions_of.run }}</code>, run_completed seq {{ reuses_predictions_of.run_completed_seq }}{% endif %}</td></tr>{% endfor %}
+  {% for line in scope.others %}<tr><th>Other scope</th><td>{{ line }}</td></tr>{% endfor %}
+</table>
+{% if scope.sanity %}
+<h3>Comp2Comp sanity check (not evidence)</h3>
+<p class="small">{{ scope.sanity_note }}</p>
+<div class="gallery">{% for c in scope.sanity %}
+  <figure>{% if c.img %}<img alt="Comp2Comp sanity overlay {{ c.case }}" src="data:image/png;base64,{{ c.img }}">{% endif %}
+  <figcaption><strong>{{ c.case }}</strong> (TotalSegmentator train split)</figcaption></figure>{% endfor %}
+</div>
+{% endif %}
+{% else %}<p class="muted">Unscoped run (no <code>--scope</code> at declaration).</p>{% endif %}
+
+<h2>Provenance</h2>
+<table>
+  <tr><th>Model</th><td>{% if model %}{{ model.name }} {{ model.version }} — weights <code>{{ model.weights_sha256 }}</code>{% else %}not run{% endif %}</td></tr>
+  <tr><th>Data manifest</th><td><code>{{ manifest_sha or "not locked" }}</code>{% if manifest_seq is not none %} <span class="muted">(manifest_locked, seq {{ manifest_seq }})</span>{% endif %}</td></tr>
+  <tr><th>Thresholds</th><td><code>{{ thresholds_sha or "not declared" }}</code>{% if declared_seq is not none %} <span class="muted">(thresholds_declared, seq {{ declared_seq }})</span>{% endif %}</td></tr>
+  {% for name, sha in declared_files.items() %}<tr><th class="small">declared {{ name }}</th><td class="small"><code>{{ sha }}</code></td></tr>{% endfor %}
+</table>
+{% if version_info %}<details><summary class="small">Full model version_info</summary><pre>{{ version_info }}</pre></details>{% endif %}
+
+<h2>Release gate R1–R7</h2>
+{% if gate_rows %}
+<table>
+  <tr><th>Req</th><th>Description</th><th>Evaluated on</th><th>Result</th><th>Measured [95% CI]</th><th>Threshold</th><th>Margin (≥0 passes)</th></tr>
+  {% for r in gate_rows %}
+  <tr><td><strong>{{ r.id }}</strong>{% if not r.gated %}<div class="muted small">reported</div>{% endif %}</td>
+      <td>{{ r.description }}{% if r.detail %}<div class="muted small">{{ r.detail }}</div>{% endif %}</td>
+      <td class="small">{{ r.dataset }}</td>
+      <td>{{ chip(r.status) }}{% if r.evidence_reason %}<div class="small"><strong>Why:</strong> {{ r.evidence_reason }}</div>{% endif %}{% if r.evidence_note %}<div class="small" style="color: var(--fail)"><strong>{{ r.evidence_note }}</strong></div>{% endif %}</td><td class="num">{{ r.measured }}</td>
+      <td class="num">{{ r.threshold }}</td><td class="num">{{ r.margin }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">The gate has not been evaluated for this run.</p>{% endif %}
+
+<h2>Traceability matrix</h2>
+<p class="small muted">Requirement → test function → dataset slice → measured value → threshold → result → ledger entry.
+Modelled on IEC 62304 / ISO 14971 style traceability; not a claim of compliance.</p>
+{% if gate_rows %}
+<table>
+  <tr><th>Req</th><th>Test function</th><th>Dataset / population</th><th>Value</th><th>Threshold</th><th>Result</th><th>Ledger</th></tr>
+  {% for r in gate_rows %}
+  <tr><td>{{ r.id }}</td><td><code>{{ r.test_function.split(".")[-1] }}</code></td><td>{{ r.slice }}</td>
+      <td class="num">{{ r.measured }}</td><td class="num">{{ r.threshold }}</td><td>{{ chip(r.status) }}</td>
+      <td class="small">declared seq {{ declared_seq }} · gate seq {{ gate_seq }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+<h2>Retained vs all scans</h2>
+<p class="small muted">Every metric is reported twice. If QC makes the model look much better, the gap is visible here.
+Values are point estimates with seeded case-level bootstrap 95% CIs.</p>
+{% if population_rows %}
+<table>
+  <tr><th>Metric</th><th>Dataset</th><th>Scope</th><th>Retained</th><th>All scans</th></tr>
+  {% for r in population_rows %}<tr><td>{{ r.metric }}</td><td>{{ r.dataset }}</td><td>{{ r.scope }}</td>
+    <td class="num">{{ r.retained }}</td><td class="num">{{ r.all_scans }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">Not evaluated yet.</p>{% endif %}
+{% if circularity %}<p class="small"><strong>L3 range:</strong> {{ circularity }}</p>{% endif %}
+<p class="small"><strong>L3 centre:</strong> {{ no_centre_note }}</p>
+<p class="small"><strong>Subcutaneous fat (sat_* rows):</strong> {{ sat_note }}</p>
+
+<div class="grid2">
+  <div class="fig"><h3>Dice per annotated L3 slice</h3>{% if fig_dice %}<img alt="Dice distribution, retained and all scans" src="data:image/png;base64,{{ fig_dice }}">{% else %}<div class="none">No scored SAROS slices.</div>{% endif %}</div>
+  <div class="fig"><h3>Bland–Altman: SMA relative error</h3>{% if fig_ba %}<img alt="Bland-Altman plot of SMA relative error" src="data:image/png;base64,{{ fig_ba }}">{% else %}<div class="none">Fewer than 2 SMA pairs.</div>{% endif %}</div>
+</div>
+<p class="small"><strong>R4 subgroups:</strong> {{ r4_note }}</p>
+<div class="fig"><h3>Subgroups (R4)</h3>{% if fig_subgroups %}<img alt="Median Dice per subgroup; grey bars have insufficient evidence" src="data:image/png;base64,{{ fig_subgroups }}">{% else %}<div class="none">No subgroup data.</div>{% endif %}</div>
+
+<h3>Contrast phase (Q5): a model estimate</h3>
+{% if phase_assessed %}
+<p class="small"><strong>Phase is not ground truth.</strong> {% if phase_estimator and phase_estimator.available %}Estimated by {{ phase_estimator.name }} (TotalSegmentator {{ phase_estimator.totalsegmentator }}, task {{ phase_estimator.task_id }} weights <code>{{ phase_estimator.weights_sha256[:16] }}…</code>, classifier <code>{{ phase_estimator.classifier_sha256[:16] }}…</code>, xgboost {{ phase_estimator.xgboost }}, device {{ phase_estimator.device }}) wherever no metadata gave the phase.{% endif %}
+Arterial_early / arterial_late count as arterial. Subgroups with n &lt; 10 are insufficient evidence.</p>
+{% if phase_xtab %}
+<table>
+  <tr><th>Source collection (all SAROS scans, n={{ phase_xtab.n }})</th>{% for ph in phase_xtab.phases %}<th>{{ ph }}</th>{% endfor %}<th>n</th></tr>
+  {% for r in phase_xtab.rows %}<tr><td>{{ r.collection }}</td>{% for ph in phase_xtab.phases %}<td class="num">{{ r.counts[ph] }}</td>{% endfor %}<td class="num">{{ r.n }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+{% if phase_rows %}
+<details><summary class="small">Per-case phase, source and the estimator's own probability ({{ phase_rows | length }} SAROS cases)</summary>
+<table>
+  <tr>{% for k in phase_rows[0].keys() %}<th>{{ k }}</th>{% endfor %}</tr>
+  {% for r in phase_rows %}<tr>{% for v in r.values() %}<td class="small">{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table></details>
+{% endif %}
+{% else %}<p class="small muted">Not assessed (see the R4 note).</p>{% endif %}
+
+<h2>Input QC routing</h2>
+<p>{% for k, v in routes.items() %}<strong>{{ k }}</strong> {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}
+<span class="small muted">— excluded cases stay in this report with their reason; review cases are in “all scans”.</span></p>
+{% if l3_window %}<p class="small">Routing for every metric uses QC on the <strong>TotalSegmentator L3 window</strong>: the {{ l3_window.basis }}, from run <code>{{ l3_window.from_run }}</code>
+({{ l3_window.model_choice }}{% if l3_window.scope %}, scope {{ l3_window.scope }}{% endif %}; run_completed seq {{ l3_window.run_completed_seq }}). Every model is routed on this same window, so all models are scored on the same retained set.
+The provisional-window result is kept{% if routes_provisional %} ({% for k, v in routes_provisional.items() %}{{ k }} {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}){% endif %}.
+{% if no_l3_window %}Routed on the provisional window because TotalSegmentator found no L3: {{ no_l3_window | join(", ") }}.{% endif %}
+{% if readout_restriction %}The readout's torso restriction (Q2) uses the same L3-window result for every model: recomputed after the L3-window QC from this run's finished masks (post-processing, no new inference);
+{{ readout_restriction.l3_window }} cases on the L3-window Q2{% if readout_restriction.fallback %}, provisional fallback (no TotalSegmentator L3) for {{ readout_restriction.fallback | join(", ") }}{% endif %}.
+Readout changed from the predict-time (provisional) restriction for: {{ readout_restriction.changed | join(", ") if readout_restriction.changed else "no case" }}.{% else %}The readout's torso restriction (Q2) has not been recomputed on the L3 window yet (run <code>ctgate evaluate</code>); it shows the predict-time provisional restriction.{% endif %}</p>
+{% else %}<p class="small muted">QC so far on the provisional window only (middle of the body z-extent), not yet on the L3 window.</p>{% endif %}
+{% if qc_cases %}
+<div class="gallery">{% for c in qc_cases %}
+  <figure>{% if c.img %}<img alt="QC thumbnail {{ c.case }}" src="data:image/png;base64,{{ c.img }}">{% endif %}
+  <figcaption><strong>{{ c.case }}</strong> — {{ c.route }} <span class="muted">({{ c.window }})</span><br>{{ c.reasons }}{% if c.detail %}<br><em>{{ c.detail }}</em>{% endif %}</figcaption></figure>{% endfor %}
+</div>
+{% else %}<p class="muted small">No review or exclude cases.</p>{% endif %}
+
+<h2>L3 body-composition readout</h2>
+<p class="small muted">Continuous values first. SMI and sarcopenia flags appear only where height (and sex, and BMI for Martin) exist; height is never imputed.
+Readout values (sma_mean_cm2 over the whole L3, sma_centre_cm2 at the L3 centre slice) come from the native-resolution CT.
+For SAROS cases the slice-matched columns (*_on_annotated_l3_*, saros_reference_*) are what R3 compares.
+{% if readout_restriction %}Muscle and fat are restricted to the torso where Q2 (arms) fired on the TotalSegmentator L3 window ({{ readout_restriction.restricted }} cases){% if readout_restriction.fallback %}, or on the provisional window where TotalSegmentator found no L3{% endif %}.{% else %}Torso restriction: predict-time provisional Q2 result.{% endif %}
+contrast_phase is a model estimate unless it came from metadata.</p>
+<p class="small"><strong>{{ no_centre_note }}</strong></p>
+{% if readout_rows %}
+<table>
+  <tr>{% for k in readout_rows[0].keys() %}<th>{{ k }}</th>{% endfor %}</tr>
+  {% for r in readout_rows %}<tr>{% for v in r.values() %}<td class="num">{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No readout yet.</p>{% endif %}
+
+<h3>Cutoff dependence (R7, reported, not gated)</h3>
+{% if fig_cutoffs %}<div class="fig"><img alt="SMI by sex with each published cutoff" src="data:image/png;base64,{{ fig_cutoffs }}"></div>
+{% else %}<p class="muted">No case has height, so SMI is null and no cutoff can be applied. The declared cutoffs are listed so the dependence is visible once height is available.</p>{% endif %}
+<table>
+  <tr><th>Cutoff</th><th>Men</th><th>Women</th><th>Population</th><th>Citation</th></tr>
+  {% for name, c in cutoffs.items() %}<tr><td>{{ name }}</td>
+    <td>{% if c.male is mapping %}SMI &lt; {{ c.male.smi_lt }}{% else %}{% for b in c.male %}SMI &lt; {{ b.smi_lt }} ({% if b.bmi_lt %}BMI &lt; {{ b.bmi_lt }}{% else %}BMI ≥ {{ b.bmi_ge }}{% endif %}){% if not loop.last %}; {% endif %}{% endfor %}{% endif %}</td>
+    <td>SMI &lt; {{ c.female.smi_lt }}</td><td class="small">{{ c.population }}</td><td class="small">{{ c.citation }}</td></tr>{% endfor %}
+</table>
+
+<h2>Limitations</h2>
+<div class="limits"><ul>{% for l in limitations %}<li>{{ l }}</li>{% endfor %}</ul></div>
+
+<h2>Data citations</h2>
+<p class="small muted">Required by the TCIA Data Usage Policy and the CC BY licences of the data used.</p>
+<ol class="small">{% for c in citations %}<li>{{ c }}</li>{% endfor %}</ol>
+</body>
+</html>

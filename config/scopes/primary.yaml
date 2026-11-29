@@ -1,0 +1,95 @@
+# Declaration scope "primary" (CLAUDE.md rule 1). Hashed into `thresholds_declared` by
+# `ctgate gate declare --scope primary`; editing this file after that BLOCKS every primary run.
+# The case lists were fixed on 2026-11-29, before any model output existed on these cases.
+# `ctgate manifest build --scope primary` re-derives both lists (SAROS from the seed below,
+# TotalSegmentator from meta.csv split == "test") and refuses if they differ.
+# Research use only.
+
+schema_version: 1
+scope: primary
+description: >-
+  TotalSegmentator v2 and its degraded negative control, on 40 SAROS cases (R1-R5, R7) and
+  all 89 TotalSegmentator test-split cases (R6).
+models: [totalseg, degraded]   # in run order
+device:
+  totalseg: mps
+device_evidence: >-
+  runs/timing/device_test.md: TotalSegmentator on MPS vs CPU, TotalSegmentator train case s0004
+  (outside any run): Dice 1.0000 for vertebrae_L3, skeletal_muscle and subcutaneous_fat
+  (torso_fat: 1 voxel of 677,862 differs); same L3 range. One case only.
+reuses_predictions:
+  degraded: totalseg   # degraded erodes the totalseg run's hash-verified masks; no inference
+
+saros:
+  selection:
+    seed: 20261129
+    region: abdomen
+    per_collection:
+      C4KC-KiTS: 20
+      Pancreas-CT: 20
+  case_ids:
+    - case_010  # C4KC-KiTS KiTS-00134
+    - case_037  # C4KC-KiTS KiTS-00033
+    - case_053  # Pancreas-CT PANCREAS_0042
+    - case_054  # Pancreas-CT PANCREAS_0062
+    - case_055  # C4KC-KiTS KiTS-00056
+    - case_063  # Pancreas-CT PANCREAS_0050
+    - case_066  # C4KC-KiTS KiTS-00010
+    - case_075  # C4KC-KiTS KiTS-00016
+    - case_076  # Pancreas-CT PANCREAS_0019
+    - case_080  # C4KC-KiTS KiTS-00144
+    - case_085  # Pancreas-CT PANCREAS_0081
+    - case_097  # Pancreas-CT PANCREAS_0065
+    - case_098  # Pancreas-CT PANCREAS_0024
+    - case_110  # C4KC-KiTS KiTS-00202
+    - case_111  # Pancreas-CT PANCREAS_0015
+    - case_118  # Pancreas-CT PANCREAS_0023
+    - case_122  # C4KC-KiTS KiTS-00062
+    - case_145  # C4KC-KiTS KiTS-00072
+    - case_160  # C4KC-KiTS KiTS-00192
+    - case_166  # C4KC-KiTS KiTS-00051
+    - case_169  # Pancreas-CT PANCREAS_0069
+    - case_173  # Pancreas-CT PANCREAS_0007
+    - case_174  # Pancreas-CT PANCREAS_0057
+    - case_185  # Pancreas-CT PANCREAS_0056
+    - case_186  # Pancreas-CT PANCREAS_0075
+    - case_187  # C4KC-KiTS KiTS-00195
+    - case_207  # Pancreas-CT PANCREAS_0004
+    - case_208  # C4KC-KiTS KiTS-00163
+    - case_224  # C4KC-KiTS KiTS-00078
+    - case_226  # C4KC-KiTS KiTS-00044
+    - case_228  # C4KC-KiTS KiTS-00080
+    - case_229  # Pancreas-CT PANCREAS_0027
+    - case_230  # Pancreas-CT PANCREAS_0033
+    - case_235  # C4KC-KiTS KiTS-00197
+    - case_238  # C4KC-KiTS KiTS-00099
+    - case_244  # Pancreas-CT PANCREAS_0061
+    - case_260  # C4KC-KiTS KiTS-00055
+    - case_263  # C4KC-KiTS KiTS-00049
+    - case_267  # Pancreas-CT PANCREAS_0003
+    - case_274  # Pancreas-CT PANCREAS_0048
+
+totalseg:
+  split: test
+  case_ids:  # all 89 test-split cases of TotalSegmentator v2.0.1 meta.csv
+    [s0013, s0029, s0038, s0040, s0119, s0230, s0235, s0236, s0244, s0291,
+     s0295, s0308, s0311, s0423, s0440, s0441, s0450, s0459, s0468, s0470,
+     s0482, s0499, s0505, s0543, s0561, s0667, s0673, s0684, s0687, s0735,
+     s0753, s0802, s0829, s0907, s0923, s0933, s0951, s0994, s1051, s1053,
+     s1057, s1075, s1094, s1096, s1112, s1119, s1121, s1152, s1174, s1176,
+     s1184, s1192, s1195, s1212, s1240, s1248, s1249, s1276, s1322, s1323,
+     s1347, s1355, s1357, s1377, s1386, s1406, s1407, s1408, s1409, s1410,
+     s1411, s1412, s1413, s1414, s1415, s1416, s1417, s1418, s1419, s1420,
+     s1421, s1422, s1423, s1424, s1425, s1426, s1427, s1428, s1429]
+
+notes:
+  - SAROS L3 ranges come from the model's own `total` output (circularity, stated in the report).
+  - L3 localisation (R6) evidence is the TotalSegmentator test split only; muscle/fat (R1-R3)
+    evidence is SAROS only. Neither is used to claim the other.
+
+# QC is re-evaluated on this L3 window for every model (qc.yaml, decision D-A 2026-11-29):
+# the vertebral-body range of TotalSegmentator's `total` L3 from the primary scope's
+# totalseg run. Same window => every model is scored on the same retained set.
+qc_l3_window:
+  scope: primary
+  model: totalseg

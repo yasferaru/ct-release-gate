@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metric sensitivity analysis: Dice on small lesions (MSD Colon) — model-free, not part of the release gate</title>
+<style>
+  body { font: 14px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; color: #191919;
+         max-width: 980px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 21px; margin: 0 0 6px; } h2 { font-size: 16px; margin: 30px 0 8px;
+  border-bottom: 1px solid #e6e6e6; padding-bottom: 4px; }
+  .notgate { border: 2px solid #a86a00; background: #fffaf0; padding: 10px 14px; margin: 12px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #e6e6e6; }
+  th { color: #666; background: #f6f6f4; } td.num { font-variant-numeric: tabular-nums; }
+  .muted { color: #666; font-size: 12px; } img { max-width: 100%; }
+</style>
+</head>
+<body>
+<h1>Metric sensitivity analysis (model-free): how Dice collapses on small structures</h1>
+<div class="notgate"><strong>Not part of the release gate.</strong> No model was run and nothing here
+feeds R1–R7. It illustrates a metric property (Metrics Reloaded, Nature Methods 2024): the same
+boundary error costs far more Dice on a small structure than on a large one, while lesion-wise
+detection can stay unchanged.</div>
+
+<h2>Method</h2>
+<p>{{ n_cases }} cases from MSD Task10 Colon (labelled training set), chosen deterministically to span
+the range of lesion burden; {{ n_lesions }} reference lesions (3D connected components of the
+“colon cancer primaries” label). Every lesion received the same controlled errors:
+{% for p in perturbations %}<em>{{ p }}</em>{% if not loop.last %}, {% endif %}{% endfor %}.
+Dice compares each perturbed lesion with its reference. A lesion counts as <em>detected</em> if the
+perturbed mask overlaps it by at least one voxel.</p>
+
+<h2>Dice vs lesion size</h2>
+<img alt="Dice of each perturbed lesion against lesion volume, one line per perturbation" src="data:image/png;base64,{{ fig }}">
+
+<h2>Summary (small &lt; {{ small_ml }} mL vs larger)</h2>
+<table><tr><th>Perturbation</th><th>Lesion size</th><th>n</th><th>Median Dice</th><th>Detected (any overlap)</th></tr>
+{% for r in summary %}<tr><td>{{ r.perturbation }}</td><td>{{ r.size }}</td><td class="num">{{ r.n_lesions }}</td>
+<td class="num">{{ "%.3f"|format(r.median_dice) }}</td><td class="num">{{ "%.0f"|format(100 * r.detected) }}%</td></tr>{% endfor %}
+</table>
+{% if missed %}<p>Missed entirely (no overlap left): {% for m in missed %}{{ m.case_id }} lesion {{ m.lesion_id }}
+({{ "%.2f"|format(m.volume_ml) }} mL, {{ m.n_voxels }} voxels) under “{{ m.perturbation }}”{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+
+<h2>Every lesion</h2>
+<table><tr><th>Case</th><th>Lesion</th><th>Volume (mL)</th><th>Voxels</th>{% for p in perturbations %}<th>Dice: {{ p }}</th>{% endfor %}</tr>
+{% for l in lesions %}<tr><td>{{ l.case_id }}</td><td>{{ l.lesion_id }}</td><td class="num">{{ "%.2f"|format(l.volume_ml) }}</td>
+<td class="num">{{ l.n_voxels }}</td>{% for p in perturbations %}<td class="num">{{ "%.3f"|format(l[p]) }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+
+<h2>Reading this</h2>
+<ul>
+<li>A one-slice error along z (5–7.5 mm in these scans) is a realistic disagreement on thick-slice CT.
+It barely moves Dice for a large tumour but can halve it, or zero it, for a small one.</li>
+<li>So a single Dice threshold across structure sizes rewards large-structure performance. That is
+why the gate pairs Dice with HD95 (R2) and reports per-slice distributions, and why small-lesion tasks
+need lesion-wise detection metrics as well.</li>
+<li>Very small components (a few dozen voxels) may be annotation fragments rather than separate
+lesions; they are kept, as the reference defines them.</li>
+</ul>
+<p class="muted">Data: Medical Segmentation Decathlon Task10 Colon (Memorial Sloan Kettering), CC BY-SA 4.0.
+Derived figures and tables are shared under the same licence. Research use only.</p>
+</body>
+</html>

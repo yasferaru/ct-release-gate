@@ -1,0 +1,60 @@
+# Declaration scope "comparator" (CLAUDE.md rule 1). Declared and run separately from
+# "primary", later. Hashed into `thresholds_declared` by `ctgate gate declare --scope comparator`.
+# The case list was fixed on 2026-11-29, before any model output existed on these cases:
+# a seeded subset of the primary scope's 40 SAROS cases (10 per collection).
+# `ctgate manifest build --scope comparator` re-derives it and refuses if it differs.
+# Research use only.
+
+schema_version: 1
+scope: comparator
+description: >-
+  Comp2Comp (Apache-2.0 weights) as a comparator on a 20-case subset of the primary SAROS
+  cases. Not pooled with the primary scope.
+models: [comp2comp]   # CPU only (nnU-Net v1); see config/models.yaml
+
+saros:
+  selection:
+    seed: 20261130
+    region: abdomen
+    from_scope: primary
+    per_collection:
+      C4KC-KiTS: 10
+      Pancreas-CT: 10
+  case_ids:
+    - case_010  # C4KC-KiTS KiTS-00134
+    - case_054  # Pancreas-CT PANCREAS_0062
+    - case_075  # C4KC-KiTS KiTS-00016
+    - case_080  # C4KC-KiTS KiTS-00144
+    - case_097  # Pancreas-CT PANCREAS_0065
+    - case_111  # Pancreas-CT PANCREAS_0015
+    - case_118  # Pancreas-CT PANCREAS_0023
+    - case_122  # C4KC-KiTS KiTS-00062
+    - case_145  # C4KC-KiTS KiTS-00072
+    - case_169  # Pancreas-CT PANCREAS_0069
+    - case_173  # Pancreas-CT PANCREAS_0007
+    - case_174  # Pancreas-CT PANCREAS_0057
+    - case_185  # Pancreas-CT PANCREAS_0056
+    - case_186  # Pancreas-CT PANCREAS_0075
+    - case_224  # C4KC-KiTS KiTS-00078
+    - case_228  # C4KC-KiTS KiTS-00080
+    - case_230  # Pancreas-CT PANCREAS_0033
+    - case_235  # C4KC-KiTS KiTS-00197
+    - case_260  # C4KC-KiTS KiTS-00055
+    - case_263  # C4KC-KiTS KiTS-00049
+
+totalseg:
+  case_ids: []
+  not_used_reason: >-
+    R6 is not valid evidence for Comp2Comp: its spine model was trained on TotalSegmentator
+    data, so the TotalSegmentator test split overlaps its training data.
+
+# Shown in primary-scope reports until a comparator run exists. Sanity check only, on
+# TotalSegmentator TRAIN cases; not evidence.
+comp2comp_sanity_dir: comp2comp-sanity
+
+# QC is re-evaluated on this L3 window for every model (qc.yaml, decision D-A 2026-11-29):
+# the vertebral-body range of TotalSegmentator's `total` L3 from the primary scope's
+# totalseg run. Same window => every model is scored on the same retained set.
+qc_l3_window:
+  scope: primary
+  model: totalseg

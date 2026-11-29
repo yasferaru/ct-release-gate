@@ -1,0 +1,133 @@
+# Licence of each SAROS source TCIA collection (CLAUDE.md rule 3).
+# Manifest building REJECTS any collection whose licence is not exactly "CC BY 3.0" or
+# "CC BY 4.0", any collection marked `excluded`, and any case listed under `excluded_cases`,
+# each with its reason. Never guess a value here: a licence is set only after a person has
+# checked it on the collection's TCIA page.
+# n = series in SAROS; abdomen = abdomen-region series (the ones we sample from).
+
+schema_version: 1
+allowed: ["CC BY 3.0", "CC BY 4.0"]
+
+collections:
+  "ACRIN-FLT-Breast":  # n=32, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "ACRIN-HNSCC-FDG-PET-CT":  # n=48, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "ACRIN-NSCLC-FDG-PET":  # n=129, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "Anti-PD-1_Lung":  # n=12, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "Anti-PD-1_MELANOMA":  # n=2, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "C4KC-KiTS":  # n=175, abdomen=175
+    licence: "CC BY 3.0"           # images, segmentations, clinical data
+    verified_by: Yasmyna Feraru
+    verified_on: 2026-11-29
+    source: https://www.cancerimagingarchive.net/collection/c4kc-kits/
+    doi: 10.7937/TCIA.2019.IX49E8NX
+  "COVID-19-NY-SBU":  # n=1, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "CPTAC-CM":  # n=1, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "CPTAC-LSCC":  # n=3, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "CPTAC-LUAD":  # n=1, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "CPTAC-PDA":  # n=8, abdomen=8
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "CPTAC-UCEC":  # n=26, abdomen=25
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "HNSCC":  # n=17, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "Head-Neck Cetuximab":  # n=12, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "LIDC-IDRI":  # n=133, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "Lung-PET-CT-Dx":  # n=17, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "NSCLC Radiogenomics":  # n=7, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "NSCLC-Radiomics":  # n=56, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "NSCLC-Radiomics-Genomics":  # n=20, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "Pancreas-CT":  # n=58, abdomen=58
+    licence: "CC BY 3.0"           # images + manual annotations
+    verified_by: Yasmyna Feraru
+    verified_on: 2026-11-29
+    source: https://www.cancerimagingarchive.net/collection/pancreas-ct/
+    doi: 10.7937/K9/TCIA.2016.tNB1kqBU
+    note: >-
+      Version 2 (2020-09-10) removed cases #25 and #70 (same scan as #2, cropped differently).
+      Neither is in SAROS; they are rejected below in case they ever appear.
+    excluded_cases:
+      PANCREAS_0025: "removed in Pancreas-CT Version 2 (duplicate of case #2)"
+      PANCREAS_0070: "removed in Pancreas-CT Version 2 (duplicate of case #2)"
+  "QIN-HEADNECK":  # n=94, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "Soft-tissue-Sarcoma":  # n=6, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "TCGA-HNSC":  # n=1, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "TCGA-LIHC":  # n=33, abdomen=32
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "TCGA-LUAD":  # n=2, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "TCGA-LUSC":  # n=3, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "TCGA-STAD":  # n=2, abdomen=2
+    licence: null
+    excluded: true
+    reason: not used in this study
+  "TCGA-UCEC":  # n=1, abdomen=0
+    licence: null
+    excluded: true
+    reason: not used in this study

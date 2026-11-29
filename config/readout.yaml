@@ -1,0 +1,16 @@
+# L3 body-composition readout (architecture §5). Hashed into thresholds_declared
+# (its HU windows change SMA, which R3 gates).
+
+schema_version: 1
+muscle_hu: [-29, 150]            # skeletal_muscle ∩ HU window
+sat_hu: [-190, -30]              # subcutaneous_fat ∩ HU window
+# Primary SMA: mean over the slices spanning the L3 vertebral body.
+# Secondary SMA: the L3 centroid slice (classic single-slice definition).
+
+# L3 range and centre come from the vertebral BODY only (audit housekeeping, 2026-11-29).
+# Vertebra masks include the posterior elements, which reach ~20 mm below the body. The body is
+# the part anterior to the spinal canal: per axial slice the canal is the largest enclosed hole;
+# slices whose hole is smaller than this fraction of the largest are ignored; the cut is the
+# median anterior edge of the canal. Applied identically to model and reference vertebrae.
+vertebral_body:
+  min_canal_fraction: 0.25

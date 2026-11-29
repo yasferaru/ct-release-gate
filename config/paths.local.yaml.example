@@ -1,0 +1,5 @@
+# Copy to config/paths.local.yaml (gitignored) and edit. Any key here overrides config/paths.yaml.
+data_root: ~/data/ct-release-gate
+datasets:
+  saros:
+    images: null   # set to the SAROS CT image folder after the TCIA download

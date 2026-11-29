@@ -1,0 +1,109 @@
+# Release-gate requirements R1-R7 (architecture §7).
+# Hashed and logged as `thresholds_declared` BEFORE any run (CLAUDE.md rule 1).
+# Editing this file after run_started for a run makes that run BLOCKED.
+# Anchors: published external L3 Dice ~0.92; Comp2Comp internal Dice ~0.97.
+
+schema_version: 1
+
+decision:
+  # A RELEASABLE verdict needs every one of these to PASS and no R4 subgroup FAIL.
+  releasable_requires: [R1, R2, R3, R5, R6]
+  r4_must_not_fail: true
+  # Thresholds are compared with the point estimate; bootstrap CIs are reported
+  # alongside. (Alternative would be the CI bound; see to-do.md.)
+  statistic: point_estimate
+
+bootstrap:
+  n_resamples: 2000
+  ci_level: 0.95
+  seed: 20261129
+
+requirements:
+  - id: R1
+    description: L3 muscle segmentation accuracy
+    test: Per-slice Dice of skeletal muscle vs SAROS reference on L3 slices
+    test_function: ctgate.gate.requirements.check_r1_l3_muscle_dice
+    dataset: saros
+    population: retained
+    gated: true
+    thresholds:
+      median_dice_min: 0.90
+      p5_dice_min: 0.80
+
+  - id: R2
+    description: Boundary accuracy
+    test: Per-slice in-plane HD95 (mm) of skeletal muscle on L3 slices, reported with slice thickness
+    test_function: ctgate.gate.requirements.check_r2_boundary_hd95
+    dataset: saros
+    population: retained
+    gated: true
+    thresholds:
+      median_hd95_mm_max: 5.0
+    notes: Interpreted against SAROS's 5 mm annotation spacing.
+
+  - id: R3
+    description: Quantitative agreement
+    test: SMA relative error (%) vs SAROS-derived SMA; Bland-Altman bias and 95% limits of agreement
+    test_function: ctgate.gate.requirements.check_r3_sma_agreement
+    dataset: saros
+    population: retained
+    gated: true
+    thresholds:
+      abs_bias_pct_max: 5.0
+      loa_pct_bound: 10.0   # both 95% limits of agreement must lie within [-10%, +10%]
+
+  - id: R4
+    description: Subgroup robustness
+    test: Median Dice per subgroup (contrast phase, vendor, slice-thickness bin, source collection) vs overall
+    test_function: ctgate.gate.requirements.check_r4_subgroups
+    dataset: saros
+    population: retained
+    gated: true
+    thresholds:
+      max_dice_drop: 0.05          # FAIL if any subgroup median Dice < overall - 0.05
+      min_subgroup_n: 10           # n < 10 => INSUFFICIENT_EVIDENCE, never PASS
+    subgroups:
+      - contrast_phase             # native / arterial / portal_venous / late
+      - vendor
+      - slice_thickness_bin
+      - source_collection
+    slice_thickness_bins_mm: [1.5, 3.0]   # <=1.5, (1.5, 3.0], >3.0
+
+  - id: R5
+    description: QC routing honesty
+    test: Every metric reported for both retained and all_scans; excluded fraction over all scans in the manifest
+    test_function: ctgate.gate.requirements.check_r5_qc_routing
+    dataset: saros
+    population: both
+    gated: true
+    thresholds:
+      require_both_populations: true
+      excluded_fraction_max: 0.20
+
+  - id: R6
+    description: L3 localisation
+    test: >-
+      Predicted L3 centre matched to the TotalSegmentator test-split reference vertebra it falls
+      in; gated: within one vertebral LEVEL of the reference L3 in >= 95% of cases. Exact-level
+      accuracy (L3 == L3) is reported next to it, not gated.
+    test_function: ctgate.gate.requirements.check_r6_l3_localisation
+    dataset: totalseg_test
+    population: retained
+    gated: true
+    thresholds:
+      max_vertebral_offset: 1        # in vertebral LEVELS (audit 2026-11-29, D1), inclusive
+      min_fraction_within: 0.95
+    notes: >-
+      Definition changed before any real run (audit 2026-11-29, D1): previously the offset was
+      measured in units of the reference L3 body height. Values unchanged. Models trained on
+      TotalSegmentator data (e.g. Comp2Comp stanford_spine) are shown but never counted.
+
+  - id: R7
+    description: Sarcopenia flag stability
+    test: Agreement of sarcopenia flags under Prado vs Martin cutoffs (needs height; otherwise SMA only)
+    test_function: ctgate.gate.requirements.report_r7_flag_stability
+    dataset: any_with_height
+    population: both
+    gated: false
+    thresholds: {}
+    notes: Reported, not gated. Documents cutoff dependence.

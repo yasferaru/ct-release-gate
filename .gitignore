@@ -1,0 +1,57 @@
+# Run outputs (predictions, metrics, reports)
+runs/
+
+# Local data paths and any data that strays into the repo
+config/paths.local.yaml
+# (root only: an unanchored `data/` would also ignore src/ctgate/data/)
+/data/
+*.nii
+*.nii.gz
+*.dcm
+*.tcia
+*.zip
+*.tar
+
+# Ledger lock file (the ledger itself is committed: it is the audit trail)
+ledger/*.lock
+
+# Model weights (TotalSegmentator, Comp2Comp nnU-Net v1 / Keras) and model environments
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.h5
+*.model
+*.pkl
+*.safetensors
+.totalsegmentator/
+totalseg_home/
+envs/
+weights/
+
+# Licence keys and secrets (TOTALSEG_LICENSE is read from the environment only; never a file)
+*TOTALSEG_LICENSE*
+*totalseg_license*
+.env
+.env.*
+*.key
+*.pem
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Demo ledger and demo manifests (make demo)
+ledger/demo.jsonl
+manifests/demo*.csv
