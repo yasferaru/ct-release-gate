@@ -623,4 +623,6 @@ No R1–R7 threshold or verdict logic changed. Nothing declared, committed or ru
 - [ ] xgboost 3.2.0 loads the 2024 pickled classifier with a cross-version warning
       (predictions produced). Note in the record.
 - [ ] Phase estimator runs in each run's provisional QC (totalseg and degraded runs each
-      estimate all 128 cases). Cost: see the smoke-test timing.
+      estimate all 128 cases). Smoke test 2026-11-30 on train cases, mps: s0004 portal_venous
+      p 1.0 (8.3 s), s0245 portal_venous p 1.0 (5.6 s), s0326 (neck) refused: brain, task 776
+      not installed (5.1 s). ~5-8 s/case => ~15 min per run's provisional QC.
