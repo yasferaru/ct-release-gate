@@ -341,3 +341,65 @@ def test_report_renders_self_contained(env: dict[str, Any]) -> None:
     assert "ground truth" not in html.replace("not ground truth", "")  # rule 6
     assert "contrast_phase=unknown" not in html  # never a whole-cohort "unknown" subgroup
     assert "<link" not in html and 'src="http' not in html  # self-contained
+
+
+class FailingOnOneAdapter(WideL3Adapter):
+    """Prediction fails (like EMFILE did, but not a resource error) on one TotalSeg case."""
+
+    def predict(self, ct: Path, out_dir: Path) -> dict[str, Path]:
+        if ct.name == "t1.nii.gz":
+            raise RuntimeError("worker crashed")
+        return super().predict(ct, out_dir)
+
+
+def test_failed_prediction_never_releasable_and_r6_insufficient(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Incident 2026-11-30 end to end: one of 3 TotalSeg predictions fails. Before the fix R6
+    PASSed on the other 2 and the run was RELEASABLE; now R6 is INSUFFICIENT_EVIDENCE, the
+    failed case is in the denominator as prediction_failed, and the run is incomplete."""
+    monkeypatch.setitem(cli.ADAPTER_FACTORIES, "totalseg", lambda _c: FailingOnOneAdapter())
+    run = "run-partial"
+    r = runner.invoke(
+        cli.app,
+        ["gate", "declare", "--run-id", run, "--actor", "nina",
+         "--config-dir", str(env["cfg"]), "--ledger", str(env["ledger"])],
+    )  # fmt: skip
+    assert r.exit_code == 0, r.output
+    L.append(
+        env["ledger"],
+        event="manifest_locked",
+        actor="nina",
+        run_id=run,
+        data_manifest_sha256=sha256_file(env["manifest"]),
+        payload={"dataset": "mixed", "manifest_path": str(env["manifest"])},
+    )
+    assert _cli(env, "qc", "--run", run).exit_code == 0
+    pred = _cli(env, "predict", "--run", run, "--model", "totalseg")
+    assert pred.exit_code == cli.EXIT_PREDICTIONS_FAILED, pred.output
+    assert "ERROR totalseg/s0001: prediction failed" in pred.output
+    ev = _cli(env, "evaluate", "--run", run)
+    assert ev.exit_code == 0, ev.output
+    assert "ERROR no evidence: totalseg/s0001: prediction_failed" in ev.output
+
+    cases = pd.read_parquet(env["runs"] / run / "metrics_cases.parquet").set_index("case_id")
+    assert cases.loc["s0001", "status"] == "prediction_failed"
+    assert "worker crashed" in cases.loc["s0001", "reason"]
+    m = pd.read_parquet(env["runs"] / run / "metrics.parquet")
+    infra = m[(m["metric"] == "infrastructure_failures") & (m["population"] == "all_scans")]
+    assert infra.set_index("dataset").loc["totalseg", "n_values"] == 1
+    assert infra.set_index("dataset").loc["saros", "n_values"] == 0
+
+    gate = _cli(env, "gate", "check", "--run", run)
+    assert gate.exit_code == 3, gate.output
+    assert "RUN INCOMPLETE" in gate.output
+    g = _gate_entry(env, run)["payload"]
+    assert g["verdict"] == "NOT_RELEASABLE"
+    res = {x["id"]: x for x in g["results"]}
+    assert res["R6"]["status"] == "INSUFFICIENT_EVIDENCE"
+    assert res["R6"]["evidence_reason"] == "infrastructure_failure"
+    assert res["R1"]["status"] == "PASS"  # SAROS evidence complete, unaffected
+    assert any("1 of 7 predictions failed" in x for x in g["incomplete_reasons"])
+    rep = _cli(env, "report", "--run", run)
+    assert rep.exit_code == 0, rep.output
+    assert "Run incomplete" in (env["runs"] / run / "report.html").read_text()

@@ -59,15 +59,24 @@ Steps:
    - Every other collection: `excluded: true`, reason "not used in this study" (logged as a
      rejection by the manifest builder, never dropped silently).
 
-**Populations and confounding (limitation).** Pancreas-CT: 80 contrast-enhanced CTs at
-~70 s (portal-venous) from 17 healthy kidney donors and 65 patients without major abdominal
-pathology or pancreatic cancer, i.e. a **non-cancer** population (TCIA page). C4KC-KiTS:
-kidney-cancer patients before nephrectomy; the reference segmentations are on the
-arterial/corticomedullary phase. So in R4, contrast phase is confounded with collection,
-site and scanner: a phase subgroup difference cannot be attributed to phase. Phase itself is
-not in the NIfTI data: Q5 estimates it with TotalSegmentator's `totalseg_get_phase` (a model
-estimate, not ground truth), and each report checks this description against the estimates
-with a phase x collection cross-table.
+**Populations and contrast phase (limitation, unresolved).** Pancreas-CT: 80
+contrast-enhanced CTs at ~70 s (portal-venous) from 17 healthy kidney donors and 65 patients
+without major abdominal pathology or pancreatic cancer, i.e. a **non-cancer** population (TCIA
+page). C4KC-KiTS: kidney-cancer patients before nephrectomy; the collection description says
+the reference segmentations are on the **arterial** (corticomedullary) phase. Phase is not in
+the NIfTI data. Q5 estimates it with TotalSegmentator's `totalseg_get_phase`, a model estimate,
+not a reference. On the 2026-11-30 run (`runs/primary-2026-11-30-totalseg/qc.parquet`) it
+labels the 19 converted KiTS scope cases **14 portal-venous, 5 arterial** (all five
+`arterial_late`; estimated post-injection times 44-82 s; four portal-venous ones at 61-66 s,
+just above the 60 s band edge, and three arterial ones at 54-59 s, a band TotalSegmentator's
+source notes was "portal_venous" in a previous version), and the 20 Pancreas-CT cases 16 portal-venous, 4 arterial.
+**What we know:** the description and the estimator disagree for KiTS, and nothing available
+here settles which is right (no DICOM acquisition timing in the converted data; the estimator
+has not been validated on this collection). Until it is resolved, R4's contrast-phase
+subgroups are labelled by an unvalidated estimate, and phase stays confounded with collection,
+site, scanner and population: a phase subgroup difference cannot be attributed to phase.
+Scans without an estimate are `unknown` (flagged with the reason, never failed or excluded);
+in run 2026-11-30 these are 21 TotalSegmentator test scans containing brain, none in SAROS.
 Label integers (confirmed 2026-11-29, in `config/label_map.yaml` with sources): muscle = 2,
 subcutaneous tissue = 1, ignore = 255 (`UMEssen/saros-dataset` `training/util.py`; TCIA page).
 

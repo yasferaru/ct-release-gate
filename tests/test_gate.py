@@ -85,7 +85,17 @@ def good_metrics(**override: float) -> pd.DataFrame:
             ),
         ]
     rows.append(_m("excluded_fraction", v["excl"], pop="all_scans", scope=None))
+    rows += infra_rows()
     return pd.DataFrame(rows)
+
+
+def infra_rows(saros: int = 0, totalseg: int = 0, n: int = 40) -> list[dict[str, Any]]:
+    """`infrastructure_failures` rows as summarise() writes them (always present)."""
+    return [
+        _m("infrastructure_failures", k / n, pop=pop, ds=ds, scope=None, n=n) | {"n_values": k}
+        for pop in ("retained", "all_scans")
+        for ds, k in (("saros", saros), ("totalseg", totalseg))
+    ]
 
 
 def _status(results: list[Any]) -> dict[str, str]:
@@ -228,3 +238,69 @@ def test_r4_not_assessed_variable_is_named_never_measured() -> None:
     assert "not assessed: contrast_phase" in r4.detail
     assert not any("contrast_phase" in k for k in r4.measured)
     assert r4.status == "PASS"  # decided by the assessed subgroups, as before
+
+
+# --------------------------------------------------------------------------- incomplete evidence
+# Incident 2026-11-30: 56 of 89 TotalSegmentator test predictions failed (EMFILE) and R6 still
+# PASSed on the 13 retained cases left. Infrastructure failures never shrink a denominator.
+
+
+def _with_infra(saros: int = 0, totalseg: int = 0, **override: float) -> pd.DataFrame:
+    m = good_metrics(**override)
+    m = m[m["metric"] != "infrastructure_failures"]
+    return pd.concat([m, pd.DataFrame(infra_rows(saros, totalseg))], ignore_index=True)
+
+
+def test_r6_pass_on_reduced_evidence_is_insufficient_not_pass() -> None:
+    results = evaluate_requirements(_with_infra(totalseg=56, within=1.0), CFG)
+    r6 = next(r for r in results if r.id == "R6")
+    assert r6.status == "INSUFFICIENT_EVIDENCE"
+    assert r6.evidence_reason == "infrastructure_failure"
+    assert "would have been PASS" in r6.detail and r6.measured["fraction_within"] == 1.0
+    # SAROS evidence untouched: R1-R5 keep their own status
+    assert {r.id: r.status for r in results if r.id in ("R1", "R2", "R3", "R5")} == {
+        "R1": "PASS", "R2": "PASS", "R3": "PASS", "R5": "PASS",
+    }  # fmt: skip
+    d = decide(results, CFG)
+    assert d.verdict == "NOT_RELEASABLE" and d.not_passed == {"R6": "INSUFFICIENT_EVIDENCE"}
+
+
+def test_saros_failures_demote_every_saros_requirement_including_fail() -> None:
+    results = evaluate_requirements(_with_infra(saros=1, dice_median=0.5), CFG)
+    st = _status(results)
+    for rid in ("R1", "R2", "R3", "R4", "R5"):
+        assert st[rid] == "INSUFFICIENT_EVIDENCE", rid  # a FAIL on partial evidence too
+    assert st["R6"] == "PASS" and st["R7"] == "REPORTED"
+    r1 = next(r for r in results if r.id == "R1")
+    assert "would have been FAIL" in r1.detail
+
+
+def test_missing_failure_count_fails_closed() -> None:
+    m = good_metrics()
+    m = m[m["metric"] != "infrastructure_failures"]
+    results = evaluate_requirements(m, CFG)
+    assert all(
+        r.status == "INSUFFICIENT_EVIDENCE" and r.evidence_reason == "infrastructure_not_recorded"
+        for r in results
+        if r.id != "R7"
+    )
+    assert decide(results, CFG).verdict == "NOT_RELEASABLE"
+
+
+def test_any_failed_prediction_blocks_releasable_even_if_every_rule_passes() -> None:
+    """The ledger's run_completed says a prediction failed although the metrics show none
+    (e.g. a case outside every gated population): still never RELEASABLE."""
+    from ctgate.gate.decide import incomplete_reasons
+
+    results = evaluate_requirements(good_metrics(), CFG)
+    assert decide(results, CFG).verdict == "RELEASABLE"
+    completed = {"seq": 7, "payload": {"n_cases": 128, "readout_status": {"prediction_failed": 1}}}
+    reasons = incomplete_reasons(completed, good_metrics())
+    assert reasons == ["1 of 128 predictions failed (run_completed seq 7)"]
+    d = decide(results, CFG, incomplete=reasons)
+    assert d.verdict == "NOT_RELEASABLE" and d.incomplete_reasons == reasons
+    # metrics alone are also a source
+    assert incomplete_reasons(None, _with_infra(totalseg=3)) == [
+        "totalseg: 3 of 40 cases have no evidence (infrastructure failure)"
+    ]
+    assert incomplete_reasons({"payload": {"readout_status": {"ok": 5}}}, good_metrics()) == []

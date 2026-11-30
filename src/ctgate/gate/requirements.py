@@ -159,6 +159,7 @@ class RequirementResult:
     evidence_note: str = ""  # e.g. "not valid evidence: training overlap with ..."
     # Why a result is INSUFFICIENT_EVIDENCE, as a category the report shows on its own line:
     # "training_overlap" | "subgroup_n_below_min" | "no_scorable_cases" | "fewer_than_2_pairs"
+    # | "infrastructure_failure" | "infrastructure_not_recorded"
     evidence_reason: str = ""
 
 
@@ -405,6 +406,77 @@ CHECKS = {
 }
 
 
+# --------------------------------------------------------------------------- evidence completeness
+# Incident 2026-11-30: 56 of 89 TotalSegmentator test predictions failed with EMFILE and R6
+# still PASSed on the 13 retained cases left, because failed cases simply had no row in its
+# denominator. Rule: a requirement whose dataset/population lost any case to an
+# infrastructure failure (ctgate.eval.runner.INFRASTRUCTURE_STATUSES) is INSUFFICIENT_EVIDENCE,
+# whatever it measured on the rest (a FAIL on partial evidence is not established either). The
+# measured values stay in the result for the report. Fails closed: if metrics.parquet carries
+# no failure count for the dataset, the evidence is treated as incomplete.
+
+INFRASTRUCTURE_METRIC = "infrastructure_failures"  # rows written by ctgate.eval.runner
+PREDICTION_FAILED = "prediction_failed"  # readout / case status of a failed prediction
+# requirement `dataset` (thresholds.yaml) -> dataset name in metrics.parquet
+METRICS_DATASET = {"saros": "saros", "totalseg_test": "totalseg"}
+
+
+def infrastructure_failures(m: pd.DataFrame, dataset: str, population: str) -> int | None:
+    """Cases of a requirement's dataset/population without evidence for an infrastructure
+    reason; None if metrics.parquet has no count for it (not recorded). 0 for datasets that
+    are not scored per case (e.g. R7's any_with_height). Pure."""
+    ds = METRICS_DATASET.get(dataset)
+    if ds is None:
+        return 0
+    pops = ("retained", "all_scans") if population == "both" else (population,)
+    sel = m[
+        (m["metric"] == INFRASTRUCTURE_METRIC) & (m["dataset"] == ds) & (m["population"].isin(pops))
+    ]
+    if set(sel["population"]) != set(pops):
+        return None
+    return int(sel["n_values"].fillna(0).max())
+
+
+def apply_infrastructure_failures(
+    results: list[RequirementResult], m: pd.DataFrame
+) -> list[RequirementResult]:
+    """PASS / FAIL on evidence reduced by infrastructure failures -> INSUFFICIENT_EVIDENCE."""
+    out = []
+    for r in results:
+        if r.status == "REPORTED":
+            out.append(r)
+            continue
+        n = infrastructure_failures(m, r.dataset, r.population)
+        if n is None:
+            r = replace(
+                r,
+                status="INSUFFICIENT_EVIDENCE",
+                evidence_reason="infrastructure_not_recorded",
+                detail=(
+                    "metrics.parquet has no infrastructure-failure count for this dataset "
+                    f"(written by an older ctgate; re-run evaluate). Measured status would "
+                    f"have been {r.status}. {r.detail}"
+                ).strip(),
+            )
+        elif n > 0:
+            r = replace(
+                r,
+                status="INSUFFICIENT_EVIDENCE",
+                evidence_reason="infrastructure_failure",
+                detail=(
+                    f"{n} case(s) of {r.dataset} ({r.population}) have no evidence because of "
+                    f"infrastructure failures (e.g. prediction_failed); measured on the rest, "
+                    f"the status would have been {r.status}. {r.detail}"
+                ).strip(),
+            )
+        out.append(r)
+    return out
+
+
 def evaluate_requirements(metrics: pd.DataFrame, cfg: ThresholdsConfig) -> list[RequirementResult]:
-    """Run every declared requirement's test_function against metrics.parquet."""
-    return [CHECKS[r.test_function](metrics, r, cfg.decision.statistic) for r in cfg.requirements]
+    """Run every declared requirement's test_function against metrics.parquet, then demote
+    any result whose evidence was reduced by infrastructure failures (see above)."""
+    results = [
+        CHECKS[r.test_function](metrics, r, cfg.decision.statistic) for r in cfg.requirements
+    ]
+    return apply_infrastructure_failures(results, metrics)

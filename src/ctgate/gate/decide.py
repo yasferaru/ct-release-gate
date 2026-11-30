@@ -3,8 +3,11 @@
 BLOCKED        the evidence cannot be trusted: ledger does not verify for this run, the
                thresholds or manifest were declared/locked after run_started, run_started
                recorded different hashes, or a declared file / the manifest changed since.
-RELEASABLE     every requirement in decision.releasable_requires PASSes and R4 does not FAIL.
-NOT_RELEASABLE otherwise; the failed requirements and margins are named.
+RELEASABLE     every requirement in decision.releasable_requires PASSes, R4 does not FAIL and
+               the run is complete (no prediction failed, no case lost to infrastructure).
+NOT_RELEASABLE otherwise; the failed requirements and margins are named, and an incomplete
+               run lists why (`incomplete_reasons`). There is no fourth verdict: the
+               architecture defines three; an incomplete run is NOT_RELEASABLE.
 
 A RELEASABLE verdict is not a release: a named human must log `approval` first.
 """
@@ -15,7 +18,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from ctgate.gate.requirements import RequirementResult, ThresholdsConfig
+import pandas as pd
+
+from ctgate.gate.requirements import (
+    INFRASTRUCTURE_METRIC,
+    PREDICTION_FAILED,
+    RequirementResult,
+    ThresholdsConfig,
+)
 from ctgate.ledger.ledger import Event, Verdict, VerifyResult
 
 
@@ -25,6 +35,39 @@ class GateDecision:
     failed: list[str] = field(default_factory=list)
     not_passed: dict[str, str] = field(default_factory=dict)  # id -> status, for gated reqs
     blocked_reasons: list[str] = field(default_factory=list)
+    incomplete_reasons: list[str] = field(default_factory=list)
+
+
+def incomplete_reasons(
+    run_completed: Mapping[str, Any] | None, metrics: pd.DataFrame | None = None
+) -> list[str]:
+    """Why a run's evidence is incomplete (empty = complete). Pure.
+
+    Two independent sources, so neither can hide the other: the ledger's run_completed
+    readout_status (hash-chained, written by predict) and metrics.parquet's
+    `infrastructure_failures` rows (written by evaluate)."""
+    reasons = []
+    if run_completed is not None:
+        status = run_completed.get("payload", {}).get("readout_status", {}) or {}
+        n = int(status.get(PREDICTION_FAILED, 0))
+        if n:
+            reasons.append(
+                f"{n} of {run_completed['payload'].get('n_cases', '?')} predictions failed "
+                f"(run_completed seq {run_completed.get('seq')})"
+            )
+    if metrics is not None:
+        rows = metrics[
+            (metrics["metric"] == INFRASTRUCTURE_METRIC) & (metrics["population"] == "all_scans")
+        ]
+        if rows.empty:
+            reasons.append("metrics.parquet has no infrastructure-failure count (re-run evaluate)")
+        for r in rows.itertuples():
+            if r.n_values and int(r.n_values) > 0:
+                reasons.append(
+                    f"{r.dataset}: {int(r.n_values)} of {int(r.n_cases)} cases have no evidence "
+                    "(infrastructure failure)"
+                )
+    return reasons
 
 
 def blocking_reasons(
@@ -91,8 +134,13 @@ def apply_training_overlap(
 
 
 def decide(
-    results: Sequence[RequirementResult], cfg: ThresholdsConfig, blocked: Sequence[str] = ()
+    results: Sequence[RequirementResult],
+    cfg: ThresholdsConfig,
+    blocked: Sequence[str] = (),
+    incomplete: Sequence[str] = (),
 ) -> GateDecision:
+    """`incomplete`: incomplete_reasons(...). Any reason makes the run NOT_RELEASABLE, even if
+    no gated requirement's own evidence was touched."""
     if blocked:
         return GateDecision(Verdict.BLOCKED, blocked_reasons=list(blocked))
     by_id = {r.id: r for r in results}
@@ -105,5 +153,7 @@ def decide(
     if r4_failed:
         not_passed["R4"] = "FAIL"
     failed = sorted(rid for rid, s in not_passed.items() if s == "FAIL")
-    verdict = Verdict.NOT_RELEASABLE if not_passed else Verdict.RELEASABLE
-    return GateDecision(verdict, failed=failed, not_passed=not_passed)
+    verdict = Verdict.NOT_RELEASABLE if not_passed or incomplete else Verdict.RELEASABLE
+    return GateDecision(
+        verdict, failed=failed, not_passed=not_passed, incomplete_reasons=list(incomplete)
+    )

@@ -100,6 +100,15 @@ caffeinate -i .venv/bin/python -u scripts/run_full_evaluation.py --scope primary
     --tag 2026-11-30 --actor "Your Name" 2>&1 | tee -a runs/primary-2026-11-30.log
 ```
 
+Failures are loud. The script prints the open-file limit at start and warns below 4096 (macOS
+shells default to 256; `ulimit -n 4096 &&` in front of the command is a backstop, the
+2026-11-30 descriptor leak itself is fixed in code). `ctgate predict` prints an `ERROR` line per
+failed case and exits 4 if any prediction failed (run_completed is still logged); if the
+machine runs out of a resource (too many open files, disk, memory) it stops before
+run_completed with exit 5, and the same command resumes. A run with any failed prediction is
+never RELEASABLE: the affected requirements are INSUFFICIENT_EVIDENCE and the gate lists the
+run as incomplete. The script ends with every such problem and exits 1.
+
 Add `--plan-only` first: it checks everything that would stop the run and prints a runtime
 estimate, and writes nothing. `--declare-only` locks the manifest and writes the declarations
 to the ledger for every run of the scope, then stops before QC and inference: commit
@@ -111,7 +120,7 @@ provisional window, then on the TotalSegmentator L3 window from the primary tota
 so all models are scored on the same retained set, and `ctgate evaluate` recomputes every
 model's readout torso restriction (Q2) from it (from the finished masks, no new inference).
 Contrast phase (Q5) comes from metadata, else from TotalSegmentator's `totalseg_get_phase`
-(a model estimate, not ground truth; needs `xgboost` and the `total --fast` weights from
+(a model estimate, not a reference; needs `xgboost` and the `total --fast` weights from
 `scripts/setup_totalseg.py`, and on macOS `brew install libomp`). The comparator scope runs later with
 `--scope comparator --l3-window-run <primary totalseg run>`.
 

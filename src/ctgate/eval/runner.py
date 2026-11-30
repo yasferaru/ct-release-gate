@@ -41,7 +41,7 @@ from ctgate.eval.agreement import LOA_Z, bland_altman, relative_error_pct
 from ctgate.eval.bootstrap import bootstrap_ci, median, percentile
 from ctgate.eval.metrics import dice_2d, hd95_2d
 from ctgate.eval.subgroups import subgroup_medians, thickness_bin
-from ctgate.gate.requirements import ThresholdsConfig
+from ctgate.gate.requirements import INFRASTRUCTURE_METRIC, PREDICTION_FAILED, ThresholdsConfig
 from ctgate.qc.flags import torso_mask
 from ctgate.readout.bodycomp import ReadoutConfig, slice_comp
 from ctgate.readout.l3 import VERTEBRAE, ZExtent, l3_from_mask, level_offset, z_extent
@@ -60,6 +60,11 @@ SAT_NOTE = (
 )
 POPULATIONS = ("retained", "all_scans")
 R6_DENOMINATOR = ("ok", "l3_missing", "outside_reference_coverage")
+# Cases with no evidence for a reason unrelated to the model's output (incident 2026-11-30:
+# 56 predictions failed with EMFILE). They are never a denominator reduction: summarise()
+# counts them per dataset x population as `infrastructure_failures`, and every requirement on
+# that dataset/population becomes INSUFFICIENT_EVIDENCE (ctgate.gate.requirements).
+INFRASTRUCTURE_STATUSES = (PREDICTION_FAILED, "not_scored")
 
 
 # --------------------------------------------------------------------------- SAROS per case
@@ -211,8 +216,13 @@ def evaluate_cases(
     readout_cfg: ReadoutConfig,
     body_hu_threshold: float,
     thickness_edges: Sequence[float],
+    prediction_errors: Mapping[tuple[str, str], str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Score every manifest case. Returns (slices, cases)."""
+    """Score every manifest case. Returns (slices, cases).
+
+    `prediction_errors`: (dataset, case_id) -> error for cases whose prediction failed; they
+    get status `prediction_failed` with that error (never a generic not_scored)."""
+    failed_pred = prediction_errors or {}
     ro = readout.set_index(["dataset", "case_id"])
     slice_rows: list[dict[str, Any]] = []
     case_rows: list[dict[str, Any]] = []
@@ -229,6 +239,11 @@ def evaluate_cases(
         refs = _json(r.get("label_paths", ""))
         centre = ro.loc[key, "l3_centre"] if key in ro.index else None
         centre = None if centre is None or pd.isna(centre) else float(centre)
+        if key not in masks and key in failed_pred:
+            base |= {"status": PREDICTION_FAILED, "reason": failed_pred[key]}
+            base["thickness_bin"] = thickness_bin(None, thickness_edges)
+            case_rows.append(base)
+            continue
         try:
             if key not in masks:
                 raise LookupError("no prediction for this case")
@@ -319,6 +334,33 @@ def _json(value: str) -> dict[str, str]:
 
 
 # --------------------------------------------------------------------------- summary
+
+
+def infrastructure_rows(cases: pd.DataFrame, population: str) -> list[dict[str, Any]]:
+    """One `infrastructure_failures` row per dataset: n_cases = cases of the dataset in the
+    population, n_values = how many of them have no evidence for an infrastructure reason
+    (INFRASTRUCTURE_STATUSES), note = their ids. Always written, also when the count is 0, so
+    the gate can tell "none" from "not recorded". Pure."""
+    rows = []
+    for ds in ("saros", "totalseg"):
+        sub = cases[cases["dataset"] == ds] if "dataset" in cases else cases.iloc[0:0]
+        bad = sub[sub["status"].isin(INFRASTRUCTURE_STATUSES)] if len(sub) else sub
+        ids = [
+            f"{d}/{c}:{s}"
+            for d, c, s in zip(bad["dataset"], bad["case_id"], bad["status"], strict=True)
+        ]
+        rows.append(
+            {
+                "metric": INFRASTRUCTURE_METRIC,
+                "population": population,
+                "dataset": ds,
+                "n_cases": len(sub),
+                "n_values": len(bad),
+                "value": len(bad) / len(sub) if len(sub) else 0.0,
+                "note": ", ".join(ids) if ids else None,
+            }
+        )
+    return rows
 
 
 def _groups(df: pd.DataFrame, col: str) -> list[np.ndarray]:
@@ -488,6 +530,10 @@ def summarise(
                 "note": "needs height; SMI is null without it" if not len(both) else None,
             }
         )
+
+    for pop in POPULATIONS:
+        keep = cases if pop == "all_scans" else cases[cases["route"] == "retain"]
+        out += infrastructure_rows(keep, pop)
 
     saros_all = cases[cases["dataset"] == "saros"]
     n_excl = int((saros_all["route"] == "exclude").sum())

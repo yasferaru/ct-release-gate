@@ -13,6 +13,11 @@ does that step right after its own predict; the comparator needs --l3-window-run
 A model the scope marks as reusing another's predictions (the degraded control) runs no
 inference: its predict reads the earlier run's finished, hash-verified masks.
 
+Failures are loud: at start it prints the open-file limit (and warns below
+RECOMMENDED_OPEN_FILES); at the end it lists every run with failed predictions or an incomplete
+gate and exits non-zero if there is any. A predict that stops on resource exhaustion (exit 5,
+no run_completed) stops the scope; re-run the same command to resume.
+
 Resuming: each ledger-logged step is skipped if its event already exists for the run
 (manifest_locked, thresholds_declared, qc_completed, run_completed, gate_evaluated after
 run_completed). An interrupted `predict` continues under the same run_started; finished cases
@@ -52,6 +57,47 @@ from ctgate.gate.requirements import declaration_problems
 from ctgate.gate.scope import Scope, ScopeError, available_scopes, load_scope
 from ctgate.ledger import ledger as L
 from ctgate.models.base import AdapterSetupError, SegmentationAdapter
+
+# Below this soft limit on open files, warn at start (macOS shells default to 256). The
+# 2026-11-30 EMFILE incident was a descriptor leak (docs/AUDIT_2026-11-29.md), fixed in code;
+# a higher limit is only a backstop.
+RECOMMENDED_OPEN_FILES = 4096
+
+
+def open_files_message(limit: int) -> tuple[str, bool]:
+    """(line to print, is it a warning) for this process's open-file soft limit. Pure."""
+    if limit < RECOMMENDED_OPEN_FILES:
+        return (
+            f"WARNING open-file limit is {limit} (< {RECOMMENDED_OPEN_FILES}). Raise it as a "
+            f"backstop: `ulimit -n {RECOMMENDED_OPEN_FILES} && <this command>`",
+            True,
+        )
+    return f"open-file limit: {limit}", False
+
+
+def run_problems(ledger: Path, runs: list[str]) -> list[str]:
+    """Every run with failed predictions (ledger run_completed) or an incomplete or missing
+    gate. Read from the ledger, so steps done in an earlier session count too."""
+    out = []
+    for run in runs:
+        done = has(ledger, run, L.Event.RUN_COMPLETED)
+        if done is None:
+            out.append(f"{run}: no run_completed")
+            continue
+        n_failed = int(done["payload"].get("readout_status", {}).get("prediction_failed", 0))
+        if n_failed:
+            out.append(
+                f"{run}: {n_failed} of {done['payload'].get('n_cases')} predictions FAILED "
+                f"(runs/{run}/predictions.parquet, column error)"
+            )
+        gate = has(ledger, run, L.Event.GATE_EVALUATED)
+        if gate is None or gate["seq"] < done["seq"]:
+            out.append(f"{run}: no gate_evaluated after run_completed")
+        else:
+            out += [
+                f"{run}: run incomplete: {r}" for r in gate["payload"].get("incomplete_reasons", [])
+            ]
+    return out
 
 
 def ctgate(*args: str) -> int:
@@ -227,6 +273,8 @@ def main() -> int:
     except ScopeError as exc:
         print(f"{exc} (scopes: {available_scopes(a.config_dir)})", file=sys.stderr)
         return 2
+    msg, low = open_files_message(cli.open_file_limit())
+    print(msg, file=sys.stderr if low else sys.stdout, flush=True)
     manifest = Path("manifests") / f"{a.scope}-{a.tag}.csv"
     led = ["--ledger", str(a.ledger)]
     cfg = ["--config-dir", str(a.config_dir)]
@@ -289,8 +337,12 @@ def main() -> int:
         plan = "predict done" if done else estimate(sc, m, run, a.config_dir, a.runs_dir)
         print(f"  {run}: {plan}")
 
-    failed = []
+    failed: list[str] = []
+    stop_all = False
     for m in sc.models:
+        if stop_all:
+            failed.append(f"{run_id(a.scope, a.tag, m)}: not started (an earlier run stopped)")
+            continue
         run = run_id(a.scope, a.tag, m)
         steps = []
         if not has(a.ledger, run, L.Event.QC_COMPLETED):
@@ -314,8 +366,16 @@ def main() -> int:
             steps.append(l3_step)
         steps.append(("evaluate", "--run", run, *cfg, *led, *runs))
         for step in steps:
-            if ctgate(*step):
+            rc = ctgate(*step)
+            if step[0] == "predict" and rc == cli.EXIT_PREDICTIONS_FAILED:
+                # run_completed is logged with the failed cases recorded: evaluate, gate and
+                # report still run so the failures are on record; reported again below.
+                failed.append(f"{run}: predict (some predictions failed)")
+                continue
+            if rc:
                 failed.append(f"{run}: {step[0]}")
+                if step[0] == "predict" and rc == cli.EXIT_ENVIRONMENT:
+                    stop_all = True  # every later run would hit the same resource limit
                 break
         else:
             completed = has(a.ledger, run, L.Event.RUN_COMPLETED)
@@ -333,7 +393,17 @@ def main() -> int:
         print(f"  {run}: {verdict}  (report: {a.runs_dir}/{run}/report.html)")
     for f in failed:
         print(f"  FAILED {f} (re-run the same command to resume)")
-    return 1 if failed else 0
+    problems = run_problems(a.ledger, [run_id(a.scope, a.tag, m) for m in sc.models])
+    for p in problems:
+        print(f"  ERROR {p}", file=sys.stderr)
+    if failed or problems:
+        print(
+            f"\nRUN NOT CLEAN: {len(failed)} failed step(s), {len(problems)} problem(s) above.",
+            file=sys.stderr,
+        )
+        return 1
+    print("\nAll runs complete: every prediction succeeded and every gate saw complete evidence.")
+    return 0
 
 
 if __name__ == "__main__":

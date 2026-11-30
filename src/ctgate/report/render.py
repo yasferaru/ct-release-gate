@@ -212,6 +212,10 @@ def evidence_reason_text(reason: str, min_subgroup_n: int) -> str:
         "subgroup_n_below_min": f"too few cases: every subgroup has n < {min_subgroup_n}",
         "no_scorable_cases": "no scorable cases",
         "fewer_than_2_pairs": "too few cases: fewer than 2 SMA pairs",
+        "infrastructure_failure": "evidence incomplete: cases lost to infrastructure "
+        "failures (e.g. a failed prediction); the measured status is not established",
+        "infrastructure_not_recorded": "evidence completeness not recorded (metrics from an "
+        "older ctgate)",
     }.get(reason, reason)
 
 
@@ -706,6 +710,7 @@ def build_context(
         "failed": gate_payload.get("failed", []),
         "not_passed": gate_payload.get("not_passed", {}),
         "blocked_reasons": gate_payload.get("blocked_reasons", []),
+        "incomplete_reasons": gate_payload.get("incomplete_reasons", []),
         "version_info": json.dumps(started["payload"].get("version_info", {}), indent=2)
         if started
         else None,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 import json
 import sys
@@ -85,6 +86,37 @@ RECORDED_PACKAGES: tuple[str, ...] = (
     "torch",
     "nnunetv2",
 )
+
+
+# Exit codes of `ctgate predict` beyond 0 / 1 / 2 (run_full_evaluation.py relies on them).
+EXIT_PREDICTIONS_FAILED = 4  # run_completed logged, but some cases have status prediction_failed
+EXIT_ENVIRONMENT = 5  # stopped before run_completed: the machine ran out of a resource; resumable
+# OS errors that say the machine, not the case, is broken: every later case would fail too
+# (2026-11-30: EMFILE from case 73 of 128 on). predict stops instead of recording them per case.
+ENVIRONMENT_ERRNOS: frozenset[int] = frozenset(
+    {errno.EMFILE, errno.ENFILE, errno.ENOSPC, errno.ENOMEM}
+)
+
+
+def open_file_limit() -> int:
+    """This process's soft limit on open file descriptors (RLIMIT_NOFILE)."""
+    import resource
+
+    return int(resource.getrlimit(resource.RLIMIT_NOFILE)[0])
+
+
+def environment_error(exc: BaseException) -> BaseException | None:
+    """The resource-exhaustion error in `exc` or its cause/context chain, else None. Pure."""
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, MemoryError) or (
+            isinstance(cur, OSError) and cur.errno in ENVIRONMENT_ERRNOS
+        ):
+            return cur
+        cur = cur.__cause__ or cur.__context__
+    return None
 
 
 def _fail(msg: str, code: int = 1) -> typer.Exit:
@@ -1047,6 +1079,20 @@ def predict(
                 ct = load_image(ct_path)
             except Exception as exc:  # recorded, never dropped (rule 4)
                 err = f"{type(exc).__name__}: {exc}"
+                env_exc = environment_error(exc)
+                if env_exc is not None:
+                    done = sum(1 for p in pred_rows if p["status"] == "ok")
+                    typer.echo(
+                        f"ERROR {dataset}/{case_id}: {type(env_exc).__name__}: {env_exc}\n"
+                        f"ERROR predict stopped: the machine ran out of a resource, so every "
+                        f"later case would fail the same way. run_completed NOT logged; "
+                        f"{done} case(s) finished this session and are kept. Fix the cause "
+                        f"(open-file limit now {open_file_limit()}), then re-run the same "
+                        f"command to resume run {run}.",
+                        err=True,
+                    )
+                    raise typer.Exit(code=EXIT_ENVIRONMENT) from exc
+                typer.echo(f"ERROR {dataset}/{case_id}: prediction failed: {err}", err=True)
                 pred_rows.append(
                     {
                         "dataset": dataset,
@@ -1144,6 +1190,15 @@ def predict(
     )
     typer.echo(f"run_completed  run={run}  model={info['name']}  cases={len(rows)}  {statuses}")
     typer.echo(f"  {readout_path}")
+    failed = [f"{p['dataset']}/{p['case_id']}" for p in pred_rows if p["status"] == "failed"]
+    if failed:
+        typer.echo(
+            f"ERROR {len(failed)} of {len(rows)} predictions FAILED in run {run}: {failed}. "
+            "The gate will not return RELEASABLE for this run (evidence incomplete).",
+            err=True,
+        )
+        raise typer.Exit(code=EXIT_PREDICTIONS_FAILED)
+    typer.echo(f"predictions: all {len(rows)} cases succeeded")
 
 
 # --------------------------------------------------------------------------- evaluate
@@ -1232,6 +1287,7 @@ def evaluate(
     from ctgate.data.harmonise import saros_label_ints
     from ctgate.eval.runner import (
         CIRCULARITY_NOTE,
+        INFRASTRUCTURE_STATUSES,
         NO_CENTRE_NOTE,
         add_rejected_cases,
         evaluate_cases,
@@ -1264,6 +1320,9 @@ def evaluate(
         (r.dataset, r.case_id): json.loads(r.masks_json)
         for r in preds.itertuples()
         if r.status == "ok"
+    }
+    prediction_errors = {
+        (r.dataset, r.case_id): str(r.error) for r in preds.itertuples() if r.status == "failed"
     }
     readout = pd.read_parquet(outputs["readout"])
 
@@ -1315,6 +1374,7 @@ def evaluate(
             readout_cfg=readout_cfg,
             body_hu_threshold=qc_cfg.flags.Q1.body_hu_threshold,
             thickness_edges=r4.slice_thickness_bins_mm or [],
+            prediction_errors=prediction_errors,
         )
     if started["payload"].get("limit") is None:
         cases = add_rejected_cases(cases, _excluded_after_selection(locked))
@@ -1329,6 +1389,16 @@ def evaluate(
     metrics.to_parquet(run_dir / "metrics.parquet", index=False)
     typer.echo(f"metrics written: {run_dir / 'metrics.parquet'}")
     typer.echo(f"case status: {cases['status'].value_counts().to_dict()}")
+    infra = cases[cases["status"].isin(INFRASTRUCTURE_STATUSES)]
+    for c in infra.itertuples():
+        typer.echo(f"ERROR no evidence: {c.dataset}/{c.case_id}: {c.status}: {c.reason}", err=True)
+    if len(infra):
+        typer.echo(
+            f"ERROR {len(infra)} case(s) have no evidence for infrastructure reasons; every "
+            "requirement on their dataset is INSUFFICIENT_EVIDENCE and the run cannot be "
+            "RELEASABLE.",
+            err=True,
+        )
     typer.echo(f"NOTE: {CIRCULARITY_NOTE}")
     typer.echo(f"NOTE: {NO_CENTRE_NOTE}")
 
@@ -1348,7 +1418,12 @@ def gate_check(
     from dataclasses import asdict
 
     from ctgate.eval.runner import CIRCULARITY_NOTE
-    from ctgate.gate.decide import apply_training_overlap, blocking_reasons, decide
+    from ctgate.gate.decide import (
+        apply_training_overlap,
+        blocking_reasons,
+        decide,
+        incomplete_reasons,
+    )
     from ctgate.gate.requirements import ThresholdsConfig, evaluate_requirements
     from ctgate.models.base import training_overlap
 
@@ -1378,11 +1453,16 @@ def gate_check(
         if not metrics_path.is_file():
             raise _fail(f"{metrics_path} not found (run `ctgate evaluate --run {run}` first)")
         thr = _load_yaml_model(config_dir / "thresholds.yaml", ThresholdsConfig)
-        results = evaluate_requirements(pd.read_parquet(metrics_path), thr)
+        metrics_df = pd.read_parquet(metrics_path)
+        results = evaluate_requirements(metrics_df, thr)
         started = ledger_mod.latest_event(entries, run, ledger_mod.Event.RUN_STARTED)
         overlap = training_overlap((started or {}).get("payload", {}).get("version_info", {}))
         results = apply_training_overlap(results, overlap)
-        decision = decide(results, thr)
+        completed = ledger_mod.latest_event(entries, run, ledger_mod.Event.RUN_COMPLETED)
+        incomplete = incomplete_reasons(completed, metrics_df)
+        if completed is None:
+            incomplete = ["no run_completed for this run", *incomplete]
+        decision = decide(results, thr, incomplete=incomplete)
     else:
         decision = decide([], ThresholdsConfig.model_construct(), blocked)
 
@@ -1390,6 +1470,8 @@ def gate_check(
     typer.echo(f"  scope={scope['name'] if scope else '-'}  run={run}")
     for b in decision.blocked_reasons:
         typer.echo(f"  blocked: {b}")
+    for b in decision.incomplete_reasons:
+        typer.echo(f"  RUN INCOMPLETE: {b}")
     for r in results:
         gate = "gated" if r.gated else "reported"
         typer.echo(
@@ -1404,6 +1486,7 @@ def gate_check(
         "failed": decision.failed,
         "not_passed": decision.not_passed,
         "blocked_reasons": decision.blocked_reasons,
+        "incomplete_reasons": decision.incomplete_reasons,
         "results": [asdict(r) for r in results],
         "metrics_parquet": str(metrics_path) if results else None,
         "metrics_sha256": sha256_file(metrics_path) if results else None,

@@ -637,3 +637,36 @@ No R1–R7 threshold or verdict logic changed. Nothing declared, committed or ru
 - [x] Ledger verifies (seq 0–3); nothing else written; resume starts at `qc`.
 - [ ] **Decide:** `ctgate predict` also holds torch's + scikit-learn's libomp in one process
       (no crash so far; xgboost never loaded there). Isolate later or accept.
+
+---
+
+## Incident: 56 TotalSeg predictions failed with EMFILE (2026-11-30), gate soundness fix
+
+### Engineering (done)
+- [x] Leak found and measured: 1 Unix-domain socket per in-process TotalSegmentator call
+      (total and tissue_types), 2 per case; limit 256. Fix: each task in its own worker
+      process (`models/totalseg.py` stage `segment`). Regression: `tests/test_fd_leak.py`.
+- [x] predict: ERROR line per failed case + summary; exit 4 if run_completed has failures;
+      resource exhaustion stops predict before run_completed (exit 5, resumable).
+- [x] run_full_evaluation.py: open-file limit at start (warn < 4096); failures listed at the
+      end from the ledger; exit 1 if any prediction failed or a gate saw incomplete evidence.
+- [x] Gate: failed predictions are `prediction_failed` cases, counted per dataset x population
+      (`infrastructure_failures`); affected requirements INSUFFICIENT_EVIDENCE; any failure ->
+      run incomplete -> never RELEASABLE. Tests in test_gate.py / test_cli_gate.py.
+- [x] docs: AUDIT (incident 2 + gate finding), DATA.md phase note, AI_USAGE.
+
+### Owner decisions
+- [ ] **Commit + push** the 2026-11-30 ledger entries (seq 4-13) before the code changes, then
+      the code (two commits; see the session notes).
+- [ ] **INCOMPLETE as a fourth verdict?** Implemented as NOT_RELEASABLE + `incomplete_reasons`
+      because the architecture defines three verdicts. Decide whether the PDF should get one.
+- [ ] **R5 scope:** declared on SAROS only, so it never sees TotalSeg routing or failures.
+      Widening it is a thresholds.yaml change (new declaration). Not done.
+- [ ] **KiTS phase unresolved:** collection says arterial, estimator says 14/19 portal-venous.
+      Optional check needs aorta / portal-vein masks (`total` without roi_subset, or the phase
+      worker keeping its organ statistics) — that is new inference, not done.
+- [ ] The tag-2026-11-30 run's metrics.parquet has no infrastructure rows; re-gating it with
+      the new code would give INSUFFICIENT_EVIDENCE (infrastructure_not_recorded) everywhere.
+      It is superseded by 2026-11-30b; leave its ledger entries as they are.
+- [ ] Earlier open item (predict holds torch + scikit-learn libomp in one process): now that
+      process is the per-task worker, same libraries as before; risk class unchanged.

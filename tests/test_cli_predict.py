@@ -136,7 +136,10 @@ def test_predict_requires_qc_first(s: dict[str, Path]) -> None:
 def test_predict_end_to_end(s: dict[str, Path]) -> None:
     assert _invoke(s, "qc").exit_code == 0
     res = _invoke(s, "predict", "--model", "totalseg")
-    assert res.exit_code == 0, res.output
+    # case c has no image: run_completed is logged, but predict fails loudly (exit 4)
+    assert res.exit_code == cli.EXIT_PREDICTIONS_FAILED, res.output
+    assert "ERROR ph/c: prediction failed" in res.output
+    assert "ERROR 1 of 3 predictions FAILED" in res.output
 
     df = pd.read_parquet(s["runs"] / RUN / "readout.parquet").set_index("case_id")
     assert df.loc["a", "status"] == "ok"
@@ -184,7 +187,7 @@ def test_degraded_model_shrinks_sma(s: dict[str, Path]) -> None:
 
 def test_second_predict_on_same_run_refused(s: dict[str, Path]) -> None:
     _invoke(s, "qc")
-    assert _invoke(s, "predict").exit_code == 0
+    assert _invoke(s, "predict").exit_code == cli.EXIT_PREDICTIONS_FAILED  # case c: no image
     res = _invoke(s, "predict")
     assert res.exit_code == 1 and "already completed" in res.output
     started = [e for e in L.read_entries(s["ledger"]) if e["event"] == "run_started"]
@@ -214,7 +217,7 @@ def test_interrupted_predict_resumes_without_second_run_started(
     assert events.count("run_started") == 1 and "run_completed" not in events
     monkeypatch.setitem(cli.ADAPTER_FACTORIES, "totalseg", lambda _c: PhantomAdapter())
     again = _invoke(s, "predict")
-    assert again.exit_code == 0, again.output
+    assert again.exit_code == cli.EXIT_PREDICTIONS_FAILED, again.output  # case c: no image
     assert "resuming run" in again.output
     events = [e["event"] for e in L.read_entries(s["ledger"])]
     assert events.count("run_started") == 1 and events.count("run_completed") == 1

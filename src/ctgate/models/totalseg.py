@@ -19,6 +19,7 @@ unless all three are already settled by `scripts/setup_totalseg.py`, so none of 
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -125,6 +126,14 @@ def totalseg_env(home_dir: Path) -> Iterator[None]:
 
 PHASE_SOURCE = "bin/totalseg_get_phase.py"
 WORKER_TIMEOUT_S = 1800
+# Incident 2026-11-30 (EMFILE): run in the predict process, every TotalSegmentator call left
+# one Unix-domain socket open (measured on TotalSegmentator 2.18.0 / nnU-Net 2.8.1, both `total`
+# and `tissue_types`, after the first call's one-off opens; consistent with the multiprocessing
+# Manager nnU-Net creates per call and never shuts down). Two calls per case: after 72 cases
+# `ctgate predict` reached the 256-file limit and every later case failed. Each segmentation
+# task now runs in its own worker process (stage `segment`); the OS reclaims all of the
+# worker's descriptors when it exits, so predict stays flat whatever the library leaves open.
+SEGMENT_TIMEOUT_S = 7200
 
 
 def openmp_runtimes() -> list[str]:
@@ -257,13 +266,34 @@ def _worker_main(argv: list[str]) -> int:
     import sys
 
     ap = argparse.ArgumentParser(prog="ctgate.models.totalseg")
-    ap.add_argument("stage", choices=["phase-check", "phase-segment", "phase-classify"])
+    ap.add_argument("stage", choices=["segment", "phase-check", "phase-segment", "phase-classify"])
     ap.add_argument("--ct", type=Path)
     ap.add_argument("--home", type=Path)
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--stats", type=Path)
+    ap.add_argument("--task")
+    ap.add_argument("--roi", nargs="*", default=None)
+    ap.add_argument("--out-dir", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
+    if a.stage == "segment":
+        from totalsegmentator.python_api import totalsegmentator
+
+        a.out_dir.mkdir(parents=True, exist_ok=True)
+        with totalseg_env(a.home):
+            totalsegmentator(
+                a.ct,
+                a.out_dir,
+                task=a.task,
+                roi_subset=a.roi or None,
+                device=a.device,
+                # the key reaches the worker only through its inherited environment
+                license_number=os.environ.get(LICENSE_ENV) if a.task == "tissue_types" else None,
+                quiet=True,
+            )
+        a.out.write_text(json.dumps({"task": a.task, "masks": sorted(
+            p.name for p in a.out_dir.glob("*.nii.gz"))}))  # fmt: skip
+        return 0
     if a.stage == "phase-segment":
         _stub_training_only_sklearn()
         import nibabel as nib
@@ -338,8 +368,12 @@ def run_worker(cmd: list[str], out: Path, timeout_s: int = WORKER_TIMEOUT_S) -> 
         )
         tail = " | ".join(res.stderr.strip().splitlines()[-3:])
         stage = cmd[cmd.index("-m") + 2] if "-m" in cmd else cmd[0]
-        print(f"WARNING phase worker {stage} {how}: {tail}", file=sys.stderr)
-        raise RuntimeError(f"{stage} worker {how}" + (f": {tail}" if tail else ""))
+        print(f"WARNING worker {stage} {how}: {tail}", file=sys.stderr)
+        msg = f"{stage} worker {how}" + (f": {tail}" if tail else "")
+        if "Too many open files" in res.stderr:
+            # the machine, not the case: lets `ctgate predict` stop instead of failing on
+            raise OSError(errno.EMFILE, msg)
+        raise RuntimeError(msg)
     return json.loads(out.read_text())
 
 
@@ -537,19 +571,21 @@ class TotalSegmentatorAdapter:
         return self._info
 
     def _run_task(self, ct: Path, out: Path, task: str, roi_subset: list[str] | None) -> None:
-        from totalsegmentator.python_api import totalsegmentator
+        """One TotalSegmentator task in its own worker process (incident 2026-11-30, EMFILE:
+        see SEGMENT_TIMEOUT_S). The licence key reaches the worker only via its environment."""
+        import tempfile
 
+        if task == "tissue_types":
+            self.licence_key()  # refuse here, with the clear message, if it is not set
         out.mkdir(parents=True, exist_ok=True)
-        with totalseg_env(self.home_dir):
-            totalsegmentator(
-                ct,
-                out,
-                task=task,
-                roi_subset=roi_subset,
-                device=self.device,
-                license_number=self.licence_key() if task == "tissue_types" else None,
-                quiet=True,
-            )
+        with tempfile.TemporaryDirectory(prefix="ctgate_seg_") as tmp:
+            done = Path(tmp) / "done.json"
+            cmd = _worker_cmd(
+                "segment", "--ct", str(ct), "--out-dir", str(out), "--task", task,
+                "--home", str(self.home_dir), "--device", self.device, "--out", str(done),
+                *(["--roi", *roi_subset] if roi_subset else []),
+            )  # fmt: skip
+            run_worker(cmd, done, SEGMENT_TIMEOUT_S)
 
     def _expected(self, out_dir: Path) -> dict[str, Path]:
         return {

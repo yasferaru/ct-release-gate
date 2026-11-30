@@ -52,6 +52,7 @@ model against public reference data. It is not a medical device and makes no cla
 {% if not_passed %}<p>Not passed: {% for k, v in not_passed.items() %}<strong>{{ k }}</strong> ({{ v | replace("_", " ") }}){% if not loop.last %}, {% endif %}{% endfor %}.
 A RELEASABLE verdict still needs a named human <code>approve</code> before <code>release</code>.</p>{% endif %}
 {% for b in blocked_reasons %}<p class="s-FAIL">Blocked: {{ b }}</p>{% endfor %}
+{% if incomplete_reasons %}<p class="s-FAIL"><strong>Run incomplete</strong> (never RELEASABLE): {% for b in incomplete_reasons %}{{ b }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 
 <h2>Declaration scope</h2>
 {% if scope %}
