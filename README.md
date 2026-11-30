@@ -180,9 +180,39 @@ Open `runs/<RUN>/report.html` in any browser (it is one self-contained file).
 
 The repository includes a deliberately degraded model (`--model degraded`, every mask eroded
 by 2 voxels). It must come out NOT RELEASABLE; a gate that has never failed proves nothing.
-**So far this has only been shown on synthetic test phantoms** (`pytest`,
-`tests/test_cli_gate.py`), where it fails R1 and R3. No run on real data exists yet; this
-sentence will be replaced by the real result once one does.
+It does: on real data (run 2026-11-30b, below) it fails R1, R2, R3 and R6. It also fails
+R1 and R3 on the synthetic test phantoms (`pytest`, `tests/test_cli_gate.py`).
+
+## Results (run 2026-11-30b)
+
+TotalSegmentator v2 (2.18.0): 40 SAROS cases (R1–R5), 89 TotalSegmentator test scans (R6).
+Thresholds declared before inference.
+
+**Verdict: NOT RELEASABLE** (degraded control too).
+
+| | Measured (retained) | Threshold | |
+|---|---|---|---|
+| R1 L3 muscle Dice, median | 0.855 | ≥ 0.90 | FAIL |
+| R2 HD95, median | 7.3 mm | ≤ 5 mm | FAIL |
+| R3 SMA bias | −14.9 % | within ±5 % | FAIL |
+| R4 subgroups | 5 sufficient, 5 insufficient | | PASS |
+| R5 SAROS excluded | 12.5 % | ≤ 20 % | PASS |
+| R6 L3 within one level | 0.970 (CI 0.909–1.0) | ≥ 0.95 | PASS |
+| R7 flag stability | not computed: no heights, SMI null | not gated | REPORTED |
+
+Limitations ([post-hoc analysis](docs/ANALYSIS_2026-11-30b.md)):
+
+- SMA underestimate is systematic (35/36 cases below −5 %). About 3 pp is reference
+  muscle the model labels as fat (1 pp torso_fat, 2 pp subcutaneous_fat). Most (about
+  13 pp) is SAROS-muscle tissue at −29..150 HU the model leaves unlabelled; definition
+  difference or model error is unresolved.
+- R6 passes on its point estimate, not its CI lower bound. All 7 misses have L3 only
+  partly in the scan, which QC does not check.
+- R5 covers SAROS only; 48 % of TotalSegmentator test scans were excluded.
+- SAROS L3 slices come from the model's own L3 output (circular). SAROS is a reference,
+  not ground truth.
+
+Research use only.
 
 ## Approve, release, roll back
 
