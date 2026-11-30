@@ -626,3 +626,14 @@ No R1–R7 threshold or verdict logic changed. Nothing declared, committed or ru
       estimate all 128 cases). Smoke test 2026-11-30 on train cases, mps: s0004 portal_venous
       p 1.0 (8.3 s), s0245 portal_venous p 1.0 (5.6 s), s0326 (neck) refused: brain, task 776
       not installed (5.1 s). ~5-8 s/case => ~15 min per run's provisional QC.
+
+---
+
+## Incident: primary run crashed in QC (2026-11-30)
+
+- [x] Cause: duplicate OpenMP runtimes (torch + xgboost/Homebrew + scikit-learn) in the QC
+      process during Q5. Fixed in code only (`models/totalseg.py`, isolated phase workers); no
+      config change; declaration of `primary-2026-11-30` stands. See audit, incident 2026-11-30.
+- [x] Ledger verifies (seq 0–3); nothing else written; resume starts at `qc`.
+- [ ] **Decide:** `ctgate predict` also holds torch's + scikit-learn's libomp in one process
+      (no crash so far; xgboost never loaded there). Isolate later or accept.
